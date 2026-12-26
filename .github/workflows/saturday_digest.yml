@@ -1,0 +1,45 @@
+name: Saturday Brand Black & Bright List
+
+on:
+  schedule:
+    # 台灣時間每週六 08:42（避開整點尖峰時段）
+    - cron: '42 0 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-saturday-digest:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Saturday Digest
+        env:
+          TIER_MODE: ${{ vars.TIER_MODE || 'FREE' }}
+          ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: python -u src/main.py --mode saturday
+
+      - name: Commit JSON Backup
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/brands_backup.json data/events_backup.json || true
+          git diff --staged --quiet || git commit -m "chore: update brand radar JSON backup (saturday)"
+          git push

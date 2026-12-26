@@ -1,0 +1,20 @@
+[
+  {
+    "Brand_ID": "example_retail_tw",
+    "Brand_Name": "示範零售超商（範例）",
+    "Search_Keywords": "示範零售超商, 示範超商",
+    "Category": "食-通路",
+    "Parent_Group": "示範控股集團",
+    "Affiliates": "示範零售超商, 示範物流, 示範藥妝",
+    "Lang": "zh-TW"
+  },
+  {
+    "Brand_ID": "example_tech_global",
+    "Brand_Name": "ExampleTech（範例跨國品牌）",
+    "Search_Keywords": "ExampleTech台灣, ExampleTech",
+    "Category": "行-科技",
+    "Parent_Group": "Example Holdings",
+    "Affiliates": "ExampleTech, ExampleCloud",
+    "Lang": "zh-TW, en-US"
+  }
+]

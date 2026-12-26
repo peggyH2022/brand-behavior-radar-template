@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>品牌行為觀察雷達｜公開概念 Demo</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e3a8a'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%2393c5fd' stroke-width='2.5' opacity='0.5'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%2393c5fd' stroke-width='2.5' opacity='0.75'/%3E%3Cpath d='M32 32 L48 16' stroke='%2334d399' stroke-width='3.5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23ffffff'/%3E%3Ccircle cx='44' cy='20' r='3.5' fill='%2334d399'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1a202c;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --good: #16a34a;
+      --good-bg: #f0fdf4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 16px; }
+    .header {
+      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      color: #fff;
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .header h1 { margin: 0; font-size: 22px; }
+    .header p { margin: 4px 0 0; font-size: 13px; opacity: 0.92; }
+    .btn {
+      display: inline-block;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-light { background: rgba(255, 255, 255, 0.2); color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .philosophy-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .philosophy-box summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #1e3a8a;
+      font-size: 14px;
+    }
+    .philosophy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .phil-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .phil-item b { display: block; margin-bottom: 4px; color: var(--text); }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-val { font-size: 22px; font-weight: 700; margin-top: 2px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .banner {
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .banner-info { background: #eff6ff; border-left: 4px solid var(--primary); color: #1e40af; }
+    .banner-warn { background: var(--warn-bg); border-left: 4px solid var(--warn); color: #92400e; }
+    .banner-ok { background: var(--good-bg); border-left: 4px solid var(--good); color: #166534; }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .filters input, .filters select, .form-grid input, .form-grid select {
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+    .filters input { flex: 1 1 220px; }
+    .brand-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+    }
+    .brand-card.blacklisted { border-left: 5px solid var(--danger); background: #fffafa; }
+    .brand-card.bright { border-left: 5px solid var(--good); }
+    .brand-card.low { border-left: 5px solid var(--warn); }
+    .brand-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .brand-title { font-size: 17px; font-weight: 700; }
+    .brand-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-left: 6px;
+    }
+    .badge-danger { background: #fee2e2; color: #b91c1c; }
+    .badge-good { background: #dcfce7; color: #15803d; }
+    .badge-warn { background: #fef3c7; color: #b45309; }
+    .badge-gray { background: #e2e8f0; color: #475569; }
+    .score-pill {
+      font-size: 15px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      white-space: nowrap;
+    }
+    .affiliates-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--danger-bg);
+      color: #991b1b;
+      font-size: 13px;
+    }
+    .timeline-toggle {
+      margin-top: 8px;
+      background: none;
+      border: none;
+      color: var(--primary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+    }
+    .timeline { margin-top: 10px; padding-left: 14px; border-left: 2px solid var(--border); }
+    .event-item { margin-bottom: 10px; font-size: 13px; }
+    .event-item a { color: var(--primary); text-decoration: none; }
+    .event-item a:hover { text-decoration: underline; }
+    .card-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .weight-row {
+      display: grid;
+      grid-template-columns: 160px 1fr 64px;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .weight-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -6px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .form-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    .form-field input, .form-field select { width: 100%; }
+    .cta-box {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: #fff;
+      border-radius: 12px;
+      padding: 18px;
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .cta-box p { margin: 4px 0 0; font-size: 13px; opacity: 0.92; }
+    @media (max-width: 600px) {
+      .weight-row { grid-template-columns: 1fr 56px; }
+      .weight-row input[type="range"] { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>📡 品牌行為觀察雷達（公開互動 Demo）</h1>
+        <p>免登入體驗：自由調整「我的價值觀」權重與紅線門檻；喜歡即可用模板一鍵複製成你自己的私人版（Google Sheets ＋ GAS 私人網頁後台）</p>
+      </div>
+      <div>
+        <button class="btn btn-light" onclick="switchTab('add')">🚀 複製成我的私人版</button>
+      </div>
+    </div>
+
+    <details class="philosophy-box">
+      <summary>💡 30 秒看懂這套消費倫理評分哲學（點擊展開）</summary>
+      <div class="philosophy-grid">
+        <div class="phil-item">
+          <b>1. 消費者越難自保，權重越高</b>
+          食安、隱私詐欺、環境污染扣分最重；陳年舊聞維持 1.0 倍全額計分，不隨時間淡忘。
+        </div>
+        <div class="phil-item">
+          <b>2. 區分「明知故意」與「監督不周」</b>
+          被踢爆明知故意累計 2 次、監督不周累計 5 次即觸發黑名單；未被踢爆的「主動預防性召回」反給正面小加分（+3~+8）且不計食安次數。
+        </div>
+        <div class="phil-item">
+          <b>3. 對客戶好 ≫ 公益，法規合規不計分</b>
+          直接提升產品安全與便利性（+15~+25）權重大於純公益（+2~+5）；政府強制環保或商業聯名一律跳過。
+        </div>
+        <div class="phil-item">
+          <b>4. 集團連坐過濾 ＋ 事件數對照</b>
+          同母集團有黑名單品牌，關聯品牌一律排除於超亮名單；總分旁並列「累計 X 筆事件」避免曝光度偏誤。
+        </div>
+      </div>
+    </details>
+
+    <div id="toast" class="banner banner-ok" style="display:none;"></div>
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="radar" onclick="switchTab('radar')">品牌雷達</button>
+      <button class="tab-btn" data-tab="values" onclick="switchTab('values')">⚖️ 我的價值觀（即時重算）</button>
+      <button class="tab-btn" data-tab="add" onclick="switchTab('add')">＋ 模擬新增品牌 ／ 複製模板</button>
+    </div>
+
+    <div id="panel-radar" class="panel active">
+      <div id="modeBanner"></div>
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="搜尋品牌、母集團、關聯子公司或事件關鍵字..." oninput="renderRadar()">
+        <select id="categoryFilter" onchange="renderRadar()">
+          <option value="">全部產業分類</option>
+        </select>
+        <select id="groupFilter" onchange="renderRadar()">
+          <option value="all">全部狀態</option>
+          <option value="blacklisted">🚫 黑名單</option>
+          <option value="low">⚠️ 低分警戒（&lt; 55）</option>
+          <option value="bright">✨ 超亮名單（含集團連坐過濾）</option>
+        </select>
+        <select id="sortFilter" onchange="renderRadar()">
+          <option value="score_asc">分數由低到高</option>
+          <option value="score_desc">分數由高到低</option>
+          <option value="events_desc">累計事件數由多到少</option>
+        </select>
+      </div>
+      <div id="brandList"></div>
+    </div>
+
+    <div id="panel-values" class="panel">
+      <div class="card-box">
+        <h3 style="margin-top:0;">⚖️ 我的價值觀權重與紅線門檻</h3>
+        <p style="font-size:13px;color:var(--muted);margin-top:-6px;">
+          在 Demo 中所有調整僅存於你的瀏覽器（<code>localStorage</code>），即時重算分數與黑／超亮名單；部署你自己的私人 GAS 後台後，按「儲存並重算」就會直接寫回你的 Google 試算表！
+        </p>
+
+        <div class="form-grid" style="margin-bottom:14px;padding:12px;background:#f8fafc;border-radius:10px;">
+          <div class="form-field">
+            <label for="limitIntentional">🚫 食安「明知故意」黑名單紅線次數（預設 2 次）</label>
+            <input id="limitIntentional" type="number" min="1" max="5" step="1" value="2" oninput="onLimitChange()">
+          </div>
+          <div class="form-field">
+            <label for="limitSupplier">🚫 食安「監督不周」黑名單紅線次數（預設 5 次）</label>
+            <input id="limitSupplier" type="number" min="1" max="10" step="1" value="5" oninput="onLimitChange()">
+          </div>
+        </div>
+
+        <div id="weightsList"></div>
+        <div style="margin-top:14px;">
+          <button class="btn btn-outline" onclick="resetValues()">還原預設價值觀與紅線</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="panel-add" class="panel">
+      <div class="card-box">
+        <h3 style="margin-top:0;">➕ 體驗「只填品牌名稱」一鍵加入（Demo 本地模擬）</h3>
+        <p style="font-size:13px;color:var(--muted);margin-top:-6px;">
+          正式版只需輸入「<b>品牌名稱</b>」按送出，隔天 08:23 GitHub Actions 就會自動呼叫 AI 補齊關鍵字、分類、母集團、關聯子公司與多語系，並完成歷史事件建檔！
+        </p>
+        <form id="simBrandForm" onsubmit="submitSimBrand(event)">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="fBrandName">品牌名稱 *</label>
+              <input id="fBrandName" type="text" required placeholder="例如：理想咖啡館（只填這格即可送出！）">
+            </div>
+          </div>
+          <details style="margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;">
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);">進階欄位（選填，留空於正式版由 AI 自動補齊）</summary>
+            <div class="form-grid" style="margin-top:10px;">
+              <div class="form-field">
+                <label for="fCategory">產業分類</label>
+                <input id="fCategory" type="text" placeholder="留空由 AI 自動分類">
+              </div>
+              <div class="form-field">
+                <label for="fParent">所屬母集團</label>
+                <input id="fParent" type="text" placeholder="可試填「黑鼎食品控股」體驗集團連坐過濾！">
+              </div>
+              <div class="form-field">
+                <label for="fAffiliates">關聯子公司／旗下品牌</label>
+                <input id="fAffiliates" type="text" placeholder="留空由 AI 自動補齊">
+              </div>
+            </div>
+          </details>
+          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary">一鍵模擬加入（PENDING_BACKFILL）</button>
+            <button type="button" class="btn btn-outline" onclick="clearCustomBrands()">清除所有本地模擬品牌</button>
+          </div>
+        </form>
+
+        <div class="cta-box" id="template-guide">
+          <div>
+            <strong>喜歡這套系統？一鍵複製建立你自己的私人品牌雷達！</strong>
+            <p>到 GitHub 點選 <b>Use this template</b> 建立你自己的 <b>Private Repo</b>，搭配免費 Gemini API ＋ 空白 Google 試算表 ＋ 專屬 GAS 私人網頁後台（僅限本人存取，預設免寄信、免綁卡）。</p>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/peggyH2022/brand-behavior-radar-template" target="_blank" rel="noopener noreferrer">前往模板 Repo 與安裝指南 ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var PREFS_KEY = 'bbr_public_prefs_v1';
+    var CUSTOM_BRANDS_KEY = 'bbr_public_custom_brands_v1';
+
+    var DEFAULT_WEIGHT_DEFS = [
+      { Category: '食安-明知故意', Multiplier: 1.0, Note: '明知有問題仍出貨/改標；預設累計 2 次觸發黑名單' },
+      { Category: '食安-監督不周', Multiplier: 1.0, Note: '誤用黑心供應商原料/把關不周；預設累計 5 次觸發黑名單' },
+      { Category: '隱私詐欺', Multiplier: 1.0, Note: '未經同意盜用個資、演算法操控、定價詐欺' },
+      { Category: '環境破壞', Multiplier: 1.0, Note: '偷排廢水廢氣、有害污染' },
+      { Category: '領導人道德', Multiplier: 1.0, Note: '重大違法醜聞、歧視言論、包庇犯罪' },
+      { Category: '危機處理負面', Multiplier: 1.0, Note: '推卸責任、提告吹哨者、口頭道歉卻累犯' },
+      { Category: '勞資', Multiplier: 1.0, Note: '一般超時/欠薪爭議（勞工可離職反映，基準分較低）' },
+      { Category: '對客戶好', Multiplier: 1.0, Note: '對產品安全、便利性與品質有直接幫助（正面權重主力）' },
+      { Category: '危機處理正面', Multiplier: 1.0, Note: '未被踢爆即主動召回（+3~+8）或被踢爆後迅速補救' },
+      { Category: '自願環保', Multiplier: 1.0, Note: '非法規強制、自發性環保投入（法定合規不計分）' },
+      { Category: '公益回饋', Multiplier: 1.0, Note: '對無關第三人的純公益捐款（權重刻意低於對客戶好）' }
+    ];
+
+    var baseBrands = [];
+    var baseEvents = [];
+    var userWeights = {};
+    var userLimits = { intentional: 2, supplier: 5 };
+    var customBrands = [];
+    var expandedBrands = {};
+
+    function escHtml(str) {
+      return String(str === null || str === undefined ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeUrl(url) {
+      var u = String(url || '').trim();
+      return /^https?:\/\//i.test(u) ? u : '';
+    }
+
+    function showToast(msg) {
+      var el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    function switchTab(tabName) {
+      var btns = document.querySelectorAll('.tab-btn');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].className = btns[i].getAttribute('data-tab') === tabName ? 'tab-btn active' : 'tab-btn';
+      }
+      var panels = document.querySelectorAll('.panel');
+      for (var j = 0; j < panels.length; j++) {
+        panels[j].className = panels[j].id === ('panel-' + tabName) ? 'panel active' : 'panel';
+      }
+    }
+
+    function loadLocalPrefs() {
+      userWeights = {};
+      for (var i = 0; i < DEFAULT_WEIGHT_DEFS.length; i++) {
+        userWeights[DEFAULT_WEIGHT_DEFS[i].Category] = DEFAULT_WEIGHT_DEFS[i].Multiplier;
+      }
+      userLimits = { intentional: 2, supplier: 5 };
+      try {
+        var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+        if (saved && saved.weights) {
+          for (var k in saved.weights) {
+            if (Object.prototype.hasOwnProperty.call(saved.weights, k)) {
+              var n = parseFloat(saved.weights[k]);
+              if (!isNaN(n) && n >= 0 && n <= 3) { userWeights[k] = n; }
+            }
+          }
+        }
+        if (saved && saved.limits) {
+          var limI = parseInt(saved.limits.intentional, 10);
+          var limS = parseInt(saved.limits.supplier, 10);
+          if (!isNaN(limI) && limI >= 1 && limI <= 5) { userLimits.intentional = limI; }
+          if (!isNaN(limS) && limS >= 1 && limS <= 10) { userLimits.supplier = limS; }
+        }
+        var savedCustom = JSON.parse(localStorage.getItem(CUSTOM_BRANDS_KEY) || '[]');
+        if (Array.isArray(savedCustom)) { customBrands = savedCustom; }
+      } catch (e) {}
+      document.getElementById('limitIntentional').value = userLimits.intentional;
+      document.getElementById('limitSupplier').value = userLimits.supplier;
+    }
+
+    function saveLocalPrefs() {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({ weights: userWeights, limits: userLimits }));
+      } catch (e) {}
+    }
+
+    function normalizeFsType(cat, isFs) {
+      var c = String(cat || '').trim();
+      if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) { return 'intentional'; }
+      if (c.indexOf('監督') !== -1 || c.indexOf('供應商') !== -1 || c.indexOf('食安') !== -1) { return 'supplier'; }
+      if (isFs === true || String(isFs || '').trim().toUpperCase() === 'TRUE') { return 'supplier'; }
+      return '';
+    }
+
+    function computeState() {
+      var allBrands = baseBrands.concat(customBrands);
+      var eventsByBrand = {};
+      for (var e = 0; e < baseEvents.length; e++) {
+        var bid = String(baseEvents[e].Brand_ID || '').trim();
+        if (!bid) { continue; }
+        if (!eventsByBrand[bid]) { eventsByBrand[bid] = []; }
+        eventsByBrand[bid].push(baseEvents[e]);
+      }
+
+      var items = [];
+      var blacklistedGroups = {};
+      var groupMinScore = {};
+
+      for (var i = 0; i < allBrands.length; i++) {
+        var b = allBrands[i];
+        var bId = String(b.Brand_ID || '').trim();
+        var bEvs = eventsByBrand[bId] || [];
+
+        var score = 60;
+        var fsInt = 0;
+        var fsSup = 0;
+        for (var k = 0; k < bEvs.length; k++) {
+          var cat = String(bEvs[k].Category || '').trim();
+          var rawDelta = parseFloat(bEvs[k].Score_Delta);
+          if (isNaN(rawDelta)) { rawDelta = 0; }
+          var mult = userWeights[cat] !== undefined ? userWeights[cat] : 1.0;
+          score += rawDelta * mult;
+          var ft = normalizeFsType(cat, bEvs[k].Is_Food_Safety);
+          if (ft === 'intentional') { fsInt += 1; }
+          else if (ft === 'supplier') { fsSup += 1; }
+        }
+
+        var finalScore = Math.round(score);
+        var redFlag = 'NORMAL';
+        var redReason = '';
+        var reasons = [];
+        if (fsInt >= userLimits.intentional) {
+          reasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + userLimits.intentional + ' 次紅線）');
+        }
+        if (fsSup >= userLimits.supplier) {
+          reasons.push('食安監督不周累計 ' + fsSup + ' 次（達 ' + userLimits.supplier + ' 次紅線）');
+        }
+        if (reasons.length > 0) {
+          redFlag = 'BLACKLISTED';
+          redReason = reasons.join('；');
+        } else if (b.Red_Flag_Status === 'BLACKLISTED' && String(b.Red_Flag_Reason || '').indexOf('食安') === -1) {
+          redFlag = 'BLACKLISTED';
+          redReason = String(b.Red_Flag_Reason || '');
+        }
+
+        var g = String(b.Parent_Group || '').trim();
+        if (g) {
+          if (groupMinScore[g] === undefined || finalScore < groupMinScore[g]) {
+            groupMinScore[g] = finalScore;
+          }
+          if (redFlag === 'BLACKLISTED') {
+            blacklistedGroups[g] = true;
+          }
+        }
+
+        items.push({
+          raw: b,
+          events: bEvs,
+          score: finalScore,
+          fsCount: fsInt + fsSup,
+          redFlag: redFlag,
+          redReason: redReason,
+          parentGroup: g
+        });
+      }
+
+      return { items: items, blacklistedGroups: blacklistedGroups, groupMinScore: groupMinScore };
+    }
+
+    function populateCategories() {
+      var sel = document.getElementById('categoryFilter');
+      var prev = sel.value;
+      var seen = {};
+      var cats = [];
+      var all = baseBrands.concat(customBrands);
+      for (var i = 0; i < all.length; i++) {
+        var c = String(all[i].Category || '').trim();
+        if (c && !seen[c]) { seen[c] = true; cats.push(c); }
+      }
+      cats.sort();
+      var html = '<option value="">全部產業分類</option>';
+      for (var j = 0; j < cats.length; j++) {
+        html += '<option value="' + escHtml(cats[j]) + '">' + escHtml(cats[j]) + '</option>';
+      }
+      sel.innerHTML = html;
+      sel.value = prev;
+    }
+
+    function toggleTimeline(brandId) {
+      expandedBrands[brandId] = !expandedBrands[brandId];
+      renderRadar();
+    }
+
+    function renderStats(state) {
+      var blCount = 0;
+      var brightCount = 0;
+      for (var i = 0; i < state.items.length; i++) {
+        var it = state.items[i];
+        if (it.raw._isSimulated) { continue; }
+        if (it.redFlag === 'BLACKLISTED') { blCount += 1; }
+        else if (!state.blacklistedGroups[it.parentGroup] && it.score > 60) { brightCount += 1; }
+      }
+      var cards = [
+        { label: '示範品牌數', val: state.items.length },
+        { label: '示範事件數', val: baseEvents.length },
+        { label: '🚫 黑名單', val: blCount },
+        { label: '✨ 超亮名單（無集團連坐）', val: brightCount }
+      ];
+      var html = '';
+      for (var c = 0; c < cards.length; c++) {
+        html += '<div class="stat-card"><div class="stat-label">' + escHtml(cards[c].label) + '</div><div class="stat-val">' + escHtml(cards[c].val) + '</div></div>';
+      }
+      document.getElementById('statsGrid').innerHTML = html;
+    }
+
+    function renderRadar() {
+      var state = computeState();
+      renderStats(state);
+
+      document.getElementById('modeBanner').innerHTML =
+        '<div class="banner banner-info"><b>🧪 概念互動 Demo（以下為 6 組虛構示範品牌）</b> — 涵蓋超亮正面、0 事件 60 分、低分警戒、黑名單與「同集團連坐排除超亮」案例。切換至「我的價值觀」即可即時試調權重與紅線！</div>';
+
+      var kw = String(document.getElementById('searchInput').value || '').trim().toLowerCase();
+      var catFilter = document.getElementById('categoryFilter').value;
+      var groupFilter = document.getElementById('groupFilter').value;
+      var sortFilter = document.getElementById('sortFilter').value;
+
+      var filtered = [];
+      for (var i = 0; i < state.items.length; i++) {
+        var it = state.items[i];
+        var b = it.raw;
+        var isBl = it.redFlag === 'BLACKLISTED';
+        var isTainted = !!state.blacklistedGroups[it.parentGroup];
+
+        if (catFilter && String(b.Category || '') !== catFilter) { continue; }
+        if (groupFilter === 'blacklisted' && !isBl) { continue; }
+        if (groupFilter === 'low' && (isBl || b._isSimulated || it.score >= 55)) { continue; }
+        if (groupFilter === 'bright' && (isBl || b._isSimulated || isTainted || it.score <= 60)) { continue; }
+        if (kw) {
+          var hay = (String(b.Brand_Name || '') + ' ' + String(b.Parent_Group || '') + ' ' + String(b.Affiliates || '')).toLowerCase();
+          var matched = hay.indexOf(kw) !== -1;
+          if (!matched) {
+            for (var evIdx = 0; evIdx < it.events.length; evIdx++) {
+              if (String(it.events[evIdx].What_Happened || '').toLowerCase().indexOf(kw) !== -1) {
+                matched = true;
+                break;
+              }
+            }
+          }
+          if (!matched) { continue; }
+        }
+        filtered.push(it);
+      }
+
+      filtered.sort(function(a, b) {
+        if (sortFilter === 'score_desc') { return b.score - a.score; }
+        if (sortFilter === 'events_desc') { return b.events.length - a.events.length; }
+        return a.score - b.score;
+      });
+
+      if (filtered.length === 0) {
+        document.getElementById('brandList').innerHTML = '<div class="card-box" style="text-align:center;color:var(--muted);">沒有符合篩選條件的品牌。</div>';
+        return;
+      }
+
+      var html = '';
+      for (var f = 0; f < filtered.length; f++) {
+        var item = filtered[f];
+        var br = item.raw;
+        var bid = String(br.Brand_ID || '');
+        var isBlRow = item.redFlag === 'BLACKLISTED';
+        var isTaintedRow = !!state.blacklistedGroups[item.parentGroup];
+        var cardClass = 'brand-card';
+        var badges = '';
+
+        if (br._isSimulated) {
+          badges += '<span class="badge badge-gray">🛠️ PENDING_BACKFILL（本地模擬：正式版由 AI 自動補齊）</span>';
+        } else if (isBlRow) {
+          cardClass += ' blacklisted';
+          badges += '<span class="badge badge-danger">🚫 黑名單</span>';
+        } else if (!isTaintedRow && item.score > 60) {
+          cardClass += ' bright';
+          badges += '<span class="badge badge-good">✨ 超亮名單</span>';
+        } else if (item.score < 55) {
+          cardClass += ' low';
+          badges += '<span class="badge badge-warn">⚠️ 低分警戒</span>';
+        }
+        if (!isBlRow && isTaintedRow) {
+          badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（連坐排除超亮）</span>';
+        }
+
+        html += '<div class="' + cardClass + '">';
+        html += '<div class="brand-top"><div>';
+        html += '<div class="brand-title">' + escHtml(br.Brand_Name) + badges + '</div>';
+        html += '<div class="brand-meta">分類：' + escHtml(br.Category || '（待 AI 自動補齊）') + ' ｜ 母集團：' + escHtml(br.Parent_Group || '（待 AI 自動補齊）') + ' ｜ 語系：' + escHtml(br.Lang || '（待 AI 自動判斷）') + '</div>';
+        html += '</div>';
+        html += '<div class="score-pill">分數：' + escHtml(item.score) + '（累計 ' + escHtml(item.events.length) + ' 筆事件）</div>';
+        html += '</div>';
+
+        if (isBlRow) {
+          html += '<div class="affiliates-box"><b>紅線原因：</b>' + escHtml(item.redReason) + '<br><b>連帶避雷子公司／旗下品牌：</b>' + escHtml(br.Affiliates || '無') + '</div>';
+        } else if (br.Affiliates) {
+          html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
+        }
+
+        var isOpen = !!expandedBrands[bid];
+        html += '<button class="timeline-toggle" onclick="toggleTimeline(\'' + escHtml(bid) + '\')">' + (isOpen ? '▼ 收合事件時間軸' : '▶ 展開事件時間軸（' + item.events.length + ' 筆）') + '</button>';
+
+        if (isOpen) {
+          html += '<div class="timeline">';
+          if (item.events.length === 0) {
+            var emptyNote = br._isSimulated
+              ? '此為本地模擬新增品牌；在你的私人正式版中，隔天 08:23 GitHub Actions 會自動呼叫 AI 補齊母集團／關鍵字／語系並完成歷史事件回補！'
+              : '尚無符合計分門檻之事件紀錄（維持基準分 60；可藉此區分「安靜少新聞」與「高曝光正負抵銷」）。';
+            html += '<div style="font-size:13px;color:var(--muted);">' + escHtml(emptyNote) + '</div>';
+          } else {
+            for (var ei = 0; ei < item.events.length; ei++) {
+              var ev = item.events[ei];
+              var evCat = String(ev.Category || '').trim();
+              var rawDelta = parseFloat(ev.Score_Delta);
+              if (isNaN(rawDelta)) { rawDelta = 0; }
+              var mult = userWeights[evCat] !== undefined ? userWeights[evCat] : 1.0;
+              var eff = Math.round(rawDelta * mult * 10) / 10;
+              var signRaw = rawDelta >= 0 ? ('+' + rawDelta) : String(rawDelta);
+              var signEff = eff >= 0 ? ('+' + eff) : String(eff);
+              var url = safeUrl(ev.Source_URL);
+              var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
+              html += '<div class="event-item">';
+              html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(evCat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(mult) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
+              html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
+              html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
+              html += '</div>';
+            }
+          }
+          html += '</div>';
+        }
+        html += '</div>';
+      }
+      document.getElementById('brandList').innerHTML = html;
+    }
+
+    function renderWeights() {
+      var html = '';
+      for (var i = 0; i < DEFAULT_WEIGHT_DEFS.length; i++) {
+        var row = DEFAULT_WEIGHT_DEFS[i];
+        var val = userWeights[row.Category] !== undefined ? userWeights[row.Category] : 1.0;
+        html += '<div class="weight-row">';
+        html += '<div><b>' + escHtml(row.Category) + '</b></div>';
+        html += '<input type="range" min="0" max="3" step="0.1" value="' + escHtml(val) + '" oninput="onWeightSlide(\'' + escHtml(row.Category) + '\', this.value, \'wval_' + i + '\')">';
+        html += '<div style="text-align:right;font-weight:700;" id="wval_' + i + '">' + escHtml(val.toFixed(1)) + '×</div>';
+        html += '<div class="weight-note">' + escHtml(row.Note) + '</div>';
+        html += '</div>';
+      }
+      document.getElementById('weightsList').innerHTML = html;
+    }
+
+    function onWeightSlide(cat, valStr, labelId) {
+      var n = parseFloat(valStr);
+      if (isNaN(n)) { n = 1.0; }
+      userWeights[cat] = n;
+      var lbl = document.getElementById(labelId);
+      if (lbl) { lbl.textContent = n.toFixed(1) + '×'; }
+      saveLocalPrefs();
+      renderRadar();
+    }
+
+    function onLimitChange() {
+      var limI = parseInt(document.getElementById('limitIntentional').value, 10);
+      var limS = parseInt(document.getElementById('limitSupplier').value, 10);
+      if (!isNaN(limI) && limI >= 1 && limI <= 5) { userLimits.intentional = limI; }
+      if (!isNaN(limS) && limS >= 1 && limS <= 10) { userLimits.supplier = limS; }
+      saveLocalPrefs();
+      renderRadar();
+    }
+
+    function resetValues() {
+      try { localStorage.removeItem(PREFS_KEY); } catch (e) {}
+      loadLocalPrefs();
+      renderWeights();
+      renderRadar();
+      showToast('已還原為系統預設價值觀與紅線門檻。');
+    }
+
+    function submitSimBrand(e) {
+      e.preventDefault();
+      var name = String(document.getElementById('fBrandName').value || '').trim();
+      var cat = String(document.getElementById('fCategory').value || '').trim();
+      var parent = String(document.getElementById('fParent').value || '').trim();
+      var aff = String(document.getElementById('fAffiliates').value || '').trim();
+      if (!name) { return; }
+
+      customBrands.push({
+        Brand_ID: 'sim_' + Date.now(),
+        Brand_Name: name,
+        Category: cat,
+        Parent_Group: parent,
+        Affiliates: aff,
+        Lang: '',
+        Status: 'PENDING_BACKFILL',
+        Current_Score: 60,
+        Food_Safety_Count: 0,
+        Red_Flag_Status: 'NORMAL',
+        Red_Flag_Reason: '',
+        _isSimulated: true
+      });
+      try { localStorage.setItem(CUSTOM_BRANDS_KEY, JSON.stringify(customBrands)); } catch (err) {}
+      document.getElementById('simBrandForm').reset();
+      populateCategories();
+      renderRadar();
+      showToast('✅ 已模擬加入「' + name + '」（PENDING_BACKFILL）！在你的私人正式版中，隔天 08:23 將自動由 AI 補齊空白欄位並完成歷史回補。');
+      switchTab('radar');
+    }
+
+    function clearCustomBrands() {
+      customBrands = [];
+      try { localStorage.removeItem(CUSTOM_BRANDS_KEY); } catch (e) {}
+      populateCategories();
+      renderRadar();
+      showToast('已清除所有本地模擬品牌。');
+    }
+
+    function fetchJsonOrEmpty(path) {
+      return fetch(path, { cache: 'no-store' })
+        .then(function(r) { return r.ok ? r.json() : []; })
+        .catch(function() { return []; });
+    }
+
+    function boot() {
+      loadLocalPrefs();
+      renderWeights();
+      Promise.all([
+        fetchJsonOrEmpty('data/demo_brands.json'),
+        fetchJsonOrEmpty('data/demo_events.json')
+      ]).then(function(res) {
+        baseBrands = Array.isArray(res[0]) ? res[0] : [];
+        baseEvents = Array.isArray(res[1]) ? res[1] : [];
+        populateCategories();
+        renderRadar();
+      });
+    }
+
+    window.onload = boot;
+  </script>
+</body>
+</html>

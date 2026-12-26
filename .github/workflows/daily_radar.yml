@@ -1,0 +1,67 @@
+name: Daily Brand Behavior Radar
+
+on:
+  schedule:
+    # 台灣時間每日 08:23（避開整點與半點尖峰時段）
+    - cron: '23 0 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '執行模式（daily：每日雷達 / saturday：週六彙整 / recalculate：改完 Weights 後一鍵重算）'
+        type: choice
+        required: true
+        default: 'daily'
+        options:
+          - daily
+          - saturday
+          - recalculate
+      tier_mode:
+        description: '執行模式額度設定（inherit：採用 Repository Variable TIER_MODE，未設則為 FREE）'
+        type: choice
+        required: false
+        default: 'inherit'
+        options:
+          - inherit
+          - FREE
+          - PRO
+          - AUTO
+
+permissions:
+  contents: write
+
+jobs:
+  run-daily-radar:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Brand Behavior Radar
+        env:
+          RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'daily' }}
+          TIER_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.tier_mode != 'inherit' && inputs.tier_mode || vars.TIER_MODE || 'FREE' }}
+          # 公開模板預設關閉寄信（免設定 Gmail 即可直接跑）；想收信請設 Variable ENABLE_EMAIL=true 並填 Gmail Secrets
+          ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: python -u src/main.py --mode "$RUN_MODE"
+
+      - name: Commit JSON Backup
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/brands_backup.json data/events_backup.json || true
+          git diff --staged --quiet || git commit -m "chore: update brand radar JSON backup"
+          git push
