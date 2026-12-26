@@ -2,7 +2,12 @@ import os
 import smtplib
 from email.message import EmailMessage
 from typing import Dict, List, Optional
-from scoring_engine import evaluate_brand_events, get_time_decay_mode
+from scoring_engine import (
+    ANNUAL_POSITIVE_CAP,
+    classify_group_taint,
+    evaluate_brand_events,
+    get_time_decay_mode,
+)
 
 def is_email_enabled() -> bool:
     raw = os.environ.get("ENABLE_EMAIL", "true").strip().lower()
@@ -105,6 +110,7 @@ def build_daily_email_html(
     return "".join(sections)
 
 def _render_brand_history(
+    brand_row: Dict,
     brand_events: List[Dict],
     weights: Dict[str, float],
     decay_mode: str = "",
@@ -112,7 +118,9 @@ def _render_brand_history(
 ) -> str:
     if not brand_events:
         return "<div style='font-size:12px;color:#777;margin-top:4px;'>尚無符合計分門檻之事件紀錄（維持基準分 60）</div>"
-    eval_res = evaluate_brand_events({}, brand_events, weights, current_year=current_year, decay_mode=decay_mode)
+    eval_res = evaluate_brand_events(brand_row or {}, brand_events, weights, current_year=current_year, decay_mode=decay_mode)
+    capped_years = eval_res.get("capped_positive_years") or {}
+    shown_cap_years = set()
     lines = ["<ul style='margin:4px 0 0 18px;padding:0;font-size:13px;'>"]
     for det in eval_res["event_details"]:
         ev = det["event"]
@@ -122,11 +130,21 @@ def _render_brand_history(
         decay = det["decay_factor"]
         eff = det["effective_delta"]
         recid_note = "（累犯1.0）" if det["is_recidivist"] else ""
+        prior_tag = " <span style='color:#6b7280;font-weight:600;'>[前經營團隊紀錄]</span>" if det.get("is_prior_owner") else ""
+        cap_note = ""
+        yk = det.get("year_key")
+        if det.get("year_positive_capped") and yk not in shown_cap_years:
+            shown_cap_years.add(yk)
+            raw_tot = capped_years.get(yk, {}).get("raw_total", 0)
+            cap_note = (
+                f" <span style='color:#b7791f;font-size:12px;'>"
+                f"（該年正面加分已達 +{ANNUAL_POSITIVE_CAP:g} 上限，原計 +{raw_tot:g}）</span>"
+            )
         url = ev.get("Source_URL", "")
         src = ev.get("Source_Name", "來源")
         link_html = f"<a href='{url}'>{src}</a>" if url else src
         lines.append(
-            f"<li><b>[{det['event_year']}] {cat}</b>（原始 {raw_delta:+.0f} × {mult} × {decay:g}{recid_note} = <b>{eff:+.1f}</b>）："
+            f"<li><b>[{det['event_year']}] {cat}</b>{prior_tag}（原始 {raw_delta:+.0f} × {mult} × {decay:g}{recid_note} = <b>{eff:+.1f}</b>）{cap_note}："
             f"{ev.get('What_Happened', '')}｜{link_html}</li>"
         )
     lines.append("</ul>")
@@ -176,18 +194,13 @@ def build_saturday_email_html(
                 f"<div style='border:1px solid #e2e8f0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
                 f"<b>{b['Brand_Name']}</b>（集團：{b.get('Parent_Group', '')}）｜"
                 f"分數：<b>{b.get('Current_Score', 60)}</b>（累計 {ev_count} 筆事件）{flag}"
-                f"{_render_brand_history(b_evs, weights, decay_mode=mode)}"
+                f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}"
                 f"</div>"
             )
     else:
-        # 全部建檔完成：啟用正式歸類、留校察看與集團連坐過濾
+        # 全部建檔完成：啟用正式歸類、留校察看與強／弱關聯集團連坐過濾
         blacklisted = [b for b in monitored if str(b.get("Red_Flag_Status", "")).upper() == "BLACKLISTED"]
         probation = [b for b in monitored if str(b.get("Red_Flag_Status", "")).upper() == "PROBATION"]
-        blacklisted_groups = {
-            str(b.get("Parent_Group", "")).strip()
-            for b in blacklisted
-            if str(b.get("Parent_Group", "")).strip()
-        }
         group_min_score: Dict[str, int] = {}
         for b in monitored:
             g = str(b.get("Parent_Group", "")).strip()
@@ -200,10 +213,14 @@ def build_saturday_email_html(
             if str(b.get("Red_Flag_Status", "")).upper() not in ("BLACKLISTED", "PROBATION")
         ]
         lowest = sorted(normal, key=lambda x: int(x.get("Current_Score", 60)))[:5]
-        # 排除同集團已有紅線黑名單的品牌進入超亮名單
+        # 強關聯黑名單排除於超亮名單之外；弱關聯則保留候選資格並附黃色提醒
+        taint_by_bid = {
+            str(b.get("Brand_ID", "")).strip(): classify_group_taint(b, monitored)
+            for b in normal
+        }
         bright_candidates = [
             b for b in normal
-            if str(b.get("Parent_Group", "")).strip() not in blacklisted_groups
+            if taint_by_bid.get(str(b.get("Brand_ID", "")).strip(), {}).get("level") != "strong"
         ]
         brightest = sorted(bright_candidates, key=lambda x: int(x.get("Current_Score", 60)), reverse=True)[:5]
 
@@ -219,7 +236,7 @@ def build_saturday_email_html(
                     f"<b>{b['Brand_Name']}</b>｜總分：<b>{b['Current_Score']}</b>（累計 {ev_count} 筆事件）｜食安累計：{b['Food_Safety_Count']} 次<br>"
                     f"紅線原因：{b.get('Red_Flag_Reason', '')}<br>"
                     f"<span style='color:#9b2c2c;'><b>連帶避雷子公司／旗下品牌：</b>{b.get('Affiliates', '無')}</span>"
-                    f"{_render_brand_history(b_evs, weights, decay_mode=mode)}</div>"
+                    f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
                 )
 
         if probation:
@@ -231,7 +248,7 @@ def build_saturday_email_html(
                     f"<div style='border-left:4px solid #d69e2e;background:#fffff0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
                     f"<b>{b['Brand_Name']}</b>｜總分：<b>{b['Current_Score']}</b>（累計 {ev_count} 筆事件）｜食安累計：{b['Food_Safety_Count']} 次<br>"
                     f"觀察說明：{b.get('Red_Flag_Reason', '')}"
-                    f"{_render_brand_history(b_evs, weights, decay_mode=mode)}</div>"
+                    f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
                 )
 
         html.append("<h3 style='color:#dd6b20;'>⚠️ 低分警戒名單（前 5 低）</h3>")
@@ -241,20 +258,28 @@ def build_saturday_email_html(
             html.append(
                 f"<div style='border-left:4px solid #dd6b20;padding:8px 12px;margin-bottom:8px;background:#fffaf0;'>"
                 f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜關聯品牌：{b.get('Affiliates', '')}"
-                f"{_render_brand_history(b_evs, weights, decay_mode=mode)}</div>"
+                f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
 
         html.append("<h3 style='color:#2f855a;'>✨ 超亮名單（優先考慮支持前 5 名）</h3>")
         for b in brightest:
             g = str(b.get("Parent_Group", "")).strip()
             g_min = group_min_score.get(g, int(b.get("Current_Score", 60)))
-            g_warn = f" <span style='color:#c05621;font-size:12px;'>（提醒：同集團最低分為 {g_min} 分）</span>" if g_min < 50 else ""
+            taint = taint_by_bid.get(str(b.get("Brand_ID", "")).strip(), {})
+            taint_warn = ""
+            if taint.get("level") == "weak":
+                srcs = "、".join(taint.get("sources", []))
+                taint_warn = (
+                    f" <span style='background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:12px;'>"
+                    f"⚠️ 弱關聯集團提醒：同集團另有負面紀錄（{srcs}），請自行斟酌</span>"
+                )
+            g_warn = f" <span style='color:#c05621;font-size:12px;'>（提醒：同集團最低分為 {g_min} 分）</span>" if (g_min < 50 and not taint_warn) else ""
             b_evs = events_by_brand.get(b.get("Brand_ID", ""), [])
             ev_count = len(b_evs)
             html.append(
                 f"<div style='border-left:4px solid #2f855a;padding:8px 12px;margin-bottom:8px;background:#f0fff4;'>"
-                f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜所屬集團：{g}{g_warn}"
-                f"{_render_brand_history(b_evs, weights, decay_mode=mode)}</div>"
+                f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜所屬集團：{g}{taint_warn}{g_warn}"
+                f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
 
     mode_label = "普世時間衰減（0-3年 1.0x / 4-7年 0.6x / >7年 0.3x，累犯不打折）" if mode == "STANDARD" else "嚴格記帳（所有舊聞永久 1.0x）"

@@ -7,11 +7,19 @@
  */
 
 var BASE_SCORE = 60;
+var ANNUAL_POSITIVE_CAP = 25;
 var FOOD_SAFETY_INTENTIONAL_LIMIT = 2;
 var FOOD_SAFETY_SUPPLIER_LIMIT = 5;
 var PRIVACY_NEGLIGENCE_LIMIT = 5;
 var RECIDIVISM_WINDOW_YEARS = 3;
 var PROBATION_WINDOW_YEARS = 5;
+
+var POSITIVE_CATEGORIES = {
+  '對客戶好': true,
+  '危機處理正面': true,
+  '自願環保': true,
+  '公益回饋': true
+};
 
 var NEGATIVE_CATEGORIES = {
   '食安-明知故意': true,
@@ -21,6 +29,7 @@ var NEGATIVE_CATEGORIES = {
   '隱私-資安疏失': true,
   '隱私詐欺': true,
   '環境破壞': true,
+  '誠信-行銷與標示': true,
   '高層-詐欺與盜用': true,
   '高層-重大犯罪與包庇': true,
   '高層-打壓與濫訴': true,
@@ -94,6 +103,44 @@ function _computeEventAge(eventYear, currentYear) {
   return diff > 0 ? diff : 0;
 }
 
+function _extractOwnerChangedYear(ownerChangedVal, parentGroupText) {
+  if (ownerChangedVal !== '' && ownerChangedVal !== null && ownerChangedVal !== undefined) {
+    var direct = _parseEventYear(ownerChangedVal);
+    if (direct !== null) {
+      return direct;
+    }
+  }
+  var parent = String(parentGroupText || '').trim();
+  if (parent) {
+    var m1 = parent.match(/(19\d{2}|20\d{2}|2100)\s*年?\s*(?:起)?(?:換經營團隊|換團隊|經營權更替|易主|併購|改組|新經營團隊)/);
+    if (m1) {
+      return parseInt(m1[1], 10);
+    }
+    var m2 = parent.match(/(?:換經營團隊|換團隊|經營權更替|易主|併購|改組|新經營團隊)\s*[:：]?\s*(19\d{2}|20\d{2}|2100)/);
+    if (m2) {
+      return parseInt(m2[1], 10);
+    }
+  }
+  return null;
+}
+
+function _isPriorOwnerEvent(eventYear, evObj, ownerChangedYear) {
+  if (ownerChangedYear !== null && ownerChangedYear !== undefined) {
+    var evY = _parseEventYear(eventYear);
+    if (evY !== null && evY < ownerChangedYear) {
+      return true;
+    }
+  }
+  var combined = String((evObj && (evObj.What_Happened || evObj.what_happened)) || '') + ' ' + String((evObj && (evObj.Response_Attitude || evObj.response_attitude)) || '');
+  var markers = ['[前經營團隊', '前經營團隊', '舊經營團隊', '前朝', '易主前', '併購前', '換團隊前', '換經營團隊前'];
+  for (var i = 0; i < markers.length; i++) {
+    if (combined.indexOf(markers[i]) !== -1) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function _computeEventDecay(eventYear, category, rawDelta, recentNegCategories, currentYear, decayMode) {
   var mode = _normalizeDecayMode(decayMode);
   if (mode === 'STRICT') {
@@ -118,6 +165,7 @@ var DEFAULT_WEIGHT_ROWS = [
   ['隱私-故意盜賣', 1.0, '主動販售/未經同意盜用個資、演算法惡意操控、定價詐欺（累犯無悔改可觸發紅線）'],
   ['隱私-資安疏失', 1.0, '基本防護疏失或隱匿拖延通報致外洩（近 5 年累計達 5 次觸發紅線；純被害主動補救或受波及委託品牌不計入）'],
   ['環境破壞', 1.0, '偷排廢水廢氣、有害污染'],
+  ['誠信-行銷與標示', 1.0, '誇大療效/廣告不實裁罰、成分或容量標示不符、假促銷或暗黑模式退訂陷阱'],
   ['高層-詐欺與盜用', 1.0, '盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）'],
   ['高層-重大犯罪與包庇', 1.0, '賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）'],
   ['高層-打壓與濫訴', 1.0, '提告吹哨者、揭露真相的消費者或記者、阻礙調查'],
@@ -338,6 +386,7 @@ function getDashboardData() {
       intentional: FOOD_SAFETY_INTENTIONAL_LIMIT,
       supplier: FOOD_SAFETY_SUPPLIER_LIMIT,
       privacyNegligence: PRIVACY_NEGLIGENCE_LIMIT,
+      annualPositiveCap: ANNUAL_POSITIVE_CAP,
       baseScore: BASE_SCORE
     },
     fetchedAt: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm')
@@ -619,6 +668,7 @@ var VALID_EVENT_CATEGORIES = {
   '隱私-資安疏失': true,
   '隱私詐欺': true,
   '環境破壞': true,
+  '誠信-行銷與標示': true,
   '高層-詐欺與盜用': true,
   '高層-重大犯罪與包庇': true,
   '高層-打壓與濫訴': true,
@@ -748,21 +798,36 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
   }
 
   var bValues = brandsWs.getDataRange().getValues();
+  var bHeaders = bValues.length > 0 ? bValues[0] : [];
+  var ownerChangedCol = -1;
+  for (var hc = 0; hc < bHeaders.length; hc++) {
+    var hName = String(bHeaders[hc] || '').trim();
+    if (hName === 'Owner_Changed_Year' || hName === 'owner_changed_year') {
+      ownerChangedCol = hc;
+      break;
+    }
+  }
   var today = _formatTodayTaipei();
   var brandUpdates = [];
 
   for (var bi = 1; bi < bValues.length; bi++) {
     var row = bValues[bi];
     var bid = String(row[0] || '').trim();
+    var parentGroupText = String(row[4] || '').trim();
+    var ownerChangedRaw = (ownerChangedCol !== -1 && ownerChangedCol < row.length) ? row[ownerChangedCol] : '';
+    var ownerChangedYear = _extractOwnerChangedYear(ownerChangedRaw, parentGroupText);
     var status = String(row[7] || '').trim() || 'PENDING_BACKFILL';
     var existingRedFlag = String(row[10] || '').trim().toUpperCase() || 'NORMAL';
     var existingRedReason = String(row[11] || '').trim();
     var bEvs = eventsByBrand[bid] || [];
 
-    // 第一輪：找出近 3 年內再犯的負面類別
+    // 第一輪：找出近 3 年內再犯的負面類別（前經營團隊紀錄不計入新團隊近 3 年累犯）
     var recentNegCats = {};
     for (var r1 = 0; r1 < bEvs.length; r1++) {
       var c1 = String(bEvs[r1].Category || '').trim();
+      if (_isPriorOwnerEvent(bEvs[r1].Event_Year, bEvs[r1], ownerChangedYear)) {
+        continue;
+      }
       var d1 = parseFloat(bEvs[r1].Score_Delta);
       if (isNaN(d1)) {
         d1 = 0;
@@ -773,7 +838,8 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
       }
     }
 
-    var score = BASE_SCORE;
+    var negTotal = 0;
+    var posRawByYear = {};
     var fsIntentionalAll = 0;
     var fsSupplierAll = 0;
     var fsSupplierRecent5 = 0;
@@ -789,35 +855,50 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
         rawDelta = 0;
       }
       var age = _computeEventAge(bEvs[j].Event_Year, currentYear);
+      var priorOwner = _isPriorOwnerEvent(bEvs[j].Event_Year, bEvs[j], ownerChangedYear);
       var mult = cleanedWeights[evCat] !== undefined ? cleanedWeights[evCat] : 1.0;
       var decayInfo = _computeEventDecay(bEvs[j].Event_Year, evCat, rawDelta, recentNegCats, currentYear, mode);
       var eff = Math.round(rawDelta * mult * decayInfo.factor * 10) / 10;
-      score += eff;
+
+      var parsedY = _parseEventYear(bEvs[j].Event_Year);
+      var yearKey = parsedY !== null ? String(parsedY) : (String(bEvs[j].Event_Year || '').trim() || 'UNKNOWN');
+      var isPos = (!!POSITIVE_CATEGORIES[evCat] || eff > 0) && eff > 0;
+      if (isPos) {
+        posRawByYear[yearKey] = Math.round(((posRawByYear[yearKey] || 0) + eff) * 10) / 10;
+      } else {
+        negTotal += eff;
+      }
 
       var fsType = _normalizeFoodSafetyType(evCat, bEvs[j].Is_Food_Safety);
       if (fsType === 'intentional') {
         fsIntentionalAll += 1;
       } else if (fsType === 'supplier') {
         fsSupplierAll += 1;
-        if (age <= PROBATION_WINDOW_YEARS) {
+        if (!priorOwner && age <= PROBATION_WINDOW_YEARS) {
           fsSupplierRecent5 += 1;
         }
       }
       if (evCat === '隱私-資安疏失') {
         privacyNegAll += 1;
-        if (age <= PROBATION_WINDOW_YEARS) {
+        if (!priorOwner && age <= PROBATION_WINDOW_YEARS) {
           privacyNegRecent5 += 1;
         }
       }
       if (MAJOR_NEGATIVE_CATEGORIES[evCat]) {
         hasAnyMajorNeg = true;
-        if (age <= PROBATION_WINDOW_YEARS) {
+        if (!priorOwner && age <= PROBATION_WINDOW_YEARS) {
           hasRecent5MajorNeg = true;
         }
       }
     }
 
-    var finalScore = Math.round(score);
+    var posTotalCapped = 0;
+    for (var yk in posRawByYear) {
+      if (Object.prototype.hasOwnProperty.call(posRawByYear, yk)) {
+        posTotalCapped += posRawByYear[yk] > ANNUAL_POSITIVE_CAP ? ANNUAL_POSITIVE_CAP : posRawByYear[yk];
+      }
+    }
+    var finalScore = Math.round(BASE_SCORE + negTotal + posTotalCapped);
     var fsTotal = fsIntentionalAll + fsSupplierAll;
     var redFlag = 'NORMAL';
     var redReason = '';

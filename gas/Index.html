@@ -400,7 +400,7 @@
             <option value="STRICT">嚴格記帳（所有舊聞永久 1.0x，不啟用原諒降為留校察看）</option>
           </select>
           <div style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.55;">
-            <b>🚨 現行紅線門檻：</b>食安-明知故意不分年份累計 <b>2 次</b>｜食安-監督不周近 5 年累計 <b>5 次</b>｜隱私-資安疏失近 5 年累計 <b>5 次</b>｜隱私-故意盜賣／高層重大違法累犯可一票否決；純被害迅速補救、供應鏈受波及委託品牌、高層-爭議言論均<b>不觸發紅線</b>。
+            <b>🚨 現行紅線與防洗白規則：</b>食安-明知故意不分年份累計 <b>2 次</b>｜食安-監督不周與隱私-資安疏失各為近 5 年累計 <b>5 次</b>｜單一品牌同年度正面加分上限 <b>+25 分</b>（負面不設上限）；純被害迅速補救、供應鏈受波及委託品牌、高層-爭議言論均<b>不觸發紅線</b>。
           </div>
         </div>
         <div id="weightsList"></div>
@@ -512,6 +512,13 @@
     var activeUnlistedGroup = null;
     var previewDecayMode = 'STANDARD';
 
+    var ANNUAL_POSITIVE_CAP_UI = 25;
+    var POSITIVE_CATEGORIES_UI = {
+      '對客戶好': true,
+      '危機處理正面': true,
+      '自願環保': true,
+      '公益回饋': true
+    };
     var NEGATIVE_CATEGORIES_UI = {
       '食安-明知故意': true,
       '食安-監督不周': true,
@@ -520,6 +527,7 @@
       '隱私-資安疏失': true,
       '隱私詐欺': true,
       '環境破壞': true,
+      '誠信-行銷與標示': true,
       '高層-詐欺與盜用': true,
       '高層-重大犯罪與包庇': true,
       '高層-打壓與濫訴': true,
@@ -553,6 +561,7 @@
       '隱私-資安疏失': true,
       '隱私詐欺': true,
       '環境破壞': true,
+      '誠信-行銷與標示': true,
       '高層-詐欺與盜用': true,
       '高層-重大犯罪與包庇': true,
       '高層-打壓與濫訴': true,
@@ -666,11 +675,173 @@
       renderRadar();
     }
 
+    function _extractOwnerChangedYearUi(brandRow) {
+      if (!brandRow) {
+        return null;
+      }
+      var direct = brandRow.Owner_Changed_Year !== undefined ? brandRow.Owner_Changed_Year : brandRow.owner_changed_year;
+      if (direct !== '' && direct !== null && direct !== undefined) {
+        var dy = _parseEvYearUi(direct);
+        if (dy !== null) {
+          return dy;
+        }
+      }
+      var parent = String(brandRow.Parent_Group || '').trim();
+      if (parent) {
+        var m1 = parent.match(/(19\d{2}|20\d{2}|2100)\s*年?\s*(?:起)?(?:換經營團隊|換團隊|經營權更替|易主|併購|改組|新經營團隊)/);
+        if (m1) {
+          return parseInt(m1[1], 10);
+        }
+        var m2 = parent.match(/(?:換經營團隊|換團隊|經營權更替|易主|併購|改組|新經營團隊)\s*[:：]?\s*(19\d{2}|20\d{2}|2100)/);
+        if (m2) {
+          return parseInt(m2[1], 10);
+        }
+      }
+      return null;
+    }
+
+    function _isPriorOwnerEventUi(evYear, evObj, ownerChangedYear) {
+      if (ownerChangedYear !== null && ownerChangedYear !== undefined) {
+        var ey = _parseEvYearUi(evYear);
+        if (ey !== null && ey < ownerChangedYear) {
+          return true;
+        }
+      }
+      var combined = String((evObj && (evObj.What_Happened || evObj.what_happened)) || '') + ' ' + String((evObj && (evObj.Response_Attitude || evObj.response_attitude)) || '');
+      var markers = ['[前經營團隊', '前經營團隊', '舊經營團隊', '前朝', '易主前', '併購前', '換團隊前', '換經營團隊前'];
+      for (var i = 0; i < markers.length; i++) {
+        if (combined.indexOf(markers[i]) !== -1) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function _normalizeGroupBaseUi(pg) {
+      return String(pg || '').replace(/[\[（(][^\]）)]*[\]）)]/g, '').trim();
+    }
+
+    function _extractCatPrefixUi(cat) {
+      var c = String(cat || '').trim();
+      if (!c) {
+        return '';
+      }
+      var seps = ['-', '－', '—', '/'];
+      for (var i = 0; i < seps.length; i++) {
+        var idx = c.indexOf(seps[i]);
+        if (idx !== -1) {
+          return c.slice(0, idx).trim();
+        }
+      }
+      return c;
+    }
+
+    function _hasAnyMarkerUi(text, list) {
+      var s = String(text || '');
+      for (var i = 0; i < list.length; i++) {
+        if (s.indexOf(list[i]) !== -1) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function _isWeakInAffiliatesUi(affText, brandName) {
+      var aff = String(affText || '').trim();
+      var target = String(brandName || '').trim();
+      if (!aff || !target) {
+        return false;
+      }
+      var weakMarkers = ['[弱關聯]', '（弱關聯）', '(弱關聯)', '弱關聯', '獨立營運', '僅財務控股', '財務控股', '財務投資', '轉投資'];
+      for (var i = 0; i < weakMarkers.length; i++) {
+        var idx = aff.indexOf(weakMarkers[i]);
+        if (idx !== -1 && aff.slice(idx).indexOf(target) !== -1) {
+          return true;
+        }
+      }
+      var segs = aff.split(/[,，、;；\n]+/);
+      for (var j = 0; j < segs.length; j++) {
+        if (segs[j].indexOf(target) !== -1 && _hasAnyMarkerUi(segs[j], weakMarkers)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function _classifyGroupTaintUi(item, allItems) {
+      var rawGroup = String(item.parentGroup || '').trim();
+      var baseGroup = _normalizeGroupBaseUi(rawGroup);
+      if (!baseGroup) {
+        return { level: 'none', sources: [] };
+      }
+      var candId = String(item.raw.Brand_ID || '').trim();
+      var candName = String(item.raw.Brand_Name || '').trim();
+      var candPrefix = _extractCatPrefixUi(item.raw.Category);
+      var candAff = String(item.raw.Affiliates || '');
+      var strongMarkers = ['[強關聯]', '（強關聯）', '(強關聯)'];
+      var weakMarkers = ['[弱關聯]', '（弱關聯）', '(弱關聯)', '弱關聯', '獨立營運', '僅財務控股', '財務控股', '財務投資', '轉投資'];
+      var systemicKeywords = ['明知故意', '故意盜賣', '詐欺與盜用', '重大犯罪', '包庇', '系統性'];
+
+      var candStrong = _hasAnyMarkerUi(rawGroup, strongMarkers);
+      var candWeak = _hasAnyMarkerUi(rawGroup, weakMarkers);
+      var strongSources = [];
+      var weakSources = [];
+
+      for (var i = 0; i < allItems.length; i++) {
+        var other = allItems[i];
+        if (other.redFlag !== 'BLACKLISTED' || other.raw.Status === 'PENDING_BACKFILL') {
+          continue;
+        }
+        var otherId = String(other.raw.Brand_ID || '').trim();
+        if (candId && otherId === candId) {
+          continue;
+        }
+        var otherGroupRaw = String(other.parentGroup || '').trim();
+        if (_normalizeGroupBaseUi(otherGroupRaw) !== baseGroup) {
+          continue;
+        }
+        var otherName = String(other.raw.Brand_Name || otherId).trim();
+        var otherAff = String(other.raw.Affiliates || '');
+        var otherReason = String(other.redReason || '');
+        var otherPrefix = _extractCatPrefixUi(other.raw.Category);
+        var otherStrong = _hasAnyMarkerUi(otherGroupRaw, strongMarkers);
+        var otherWeak = _hasAnyMarkerUi(otherGroupRaw, weakMarkers);
+
+        var rel = 'strong';
+        if (candStrong || otherStrong) {
+          rel = 'strong';
+        } else if (candWeak || otherWeak || _isWeakInAffiliatesUi(otherAff, candName) || _isWeakInAffiliatesUi(candAff, otherName)) {
+          rel = 'weak';
+        } else if (_hasAnyMarkerUi(otherReason, systemicKeywords)) {
+          rel = 'strong';
+        } else if (candPrefix && otherPrefix && candPrefix !== otherPrefix) {
+          rel = 'weak';
+        } else {
+          rel = 'strong';
+        }
+
+        if (rel === 'strong') {
+          strongSources.push(otherName);
+        } else {
+          weakSources.push(otherName);
+        }
+      }
+
+      if (strongSources.length > 0) {
+        return { level: 'strong', sources: strongSources };
+      }
+      if (weakSources.length > 0) {
+        return { level: 'weak', sources: weakSources };
+      }
+      return { level: 'none', sources: [] };
+    }
+
     function computeEffectiveState() {
       var brands = rawData ? rawData.brands : [];
       var events = rawData ? rawData.events : [];
-      var limits = rawData ? rawData.limits : { intentional: 2, supplier: 5, privacyNegligence: 5, baseScore: 60 };
+      var limits = rawData ? rawData.limits : { intentional: 2, supplier: 5, privacyNegligence: 5, annualPositiveCap: ANNUAL_POSITIVE_CAP_UI, baseScore: 60 };
       var privLimit = limits.privacyNegligence || 5;
+      var posCap = limits.annualPositiveCap || ANNUAL_POSITIVE_CAP_UI;
       var currentYear = (rawData && rawData.currentYear) ? rawData.currentYear : (new Date().getFullYear());
       var mode = previewDecayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
 
@@ -694,10 +865,14 @@
         var b = brands[i];
         var bId = String(b.Brand_ID || '').trim();
         var bEvs = eventsByBrand[bId] || [];
+        var ownerChangedYear = _extractOwnerChangedYearUi(b);
 
         var recentNegCats = {};
         for (var r1 = 0; r1 < bEvs.length; r1++) {
           var c1 = String(bEvs[r1].Category || '').trim();
+          if (_isPriorOwnerEventUi(bEvs[r1].Event_Year, bEvs[r1], ownerChangedYear)) {
+            continue;
+          }
           var d1 = parseFloat(bEvs[r1].Score_Delta);
           if (isNaN(d1)) {
             d1 = 0;
@@ -708,7 +883,8 @@
           }
         }
 
-        var score = limits.baseScore;
+        var negTotal = 0;
+        var posRawByYear = {};
         var fsIntAll = 0;
         var fsSupAll = 0;
         var fsSupRecent5 = 0;
@@ -725,29 +901,38 @@
             rawDelta = 0;
           }
           var age = _computeEvAgeUi(bEvs[k].Event_Year, currentYear);
+          var priorOwner = _isPriorOwnerEventUi(bEvs[k].Event_Year, bEvs[k], ownerChangedYear);
           var mult = previewWeights[cat] !== undefined ? previewWeights[cat] : 1.0;
           var decayInfo = _computeEvDecayUi(bEvs[k].Event_Year, cat, rawDelta, recentNegCats, currentYear, mode);
           var eff = Math.round(rawDelta * mult * decayInfo.factor * 10) / 10;
-          score += eff;
+
+          var parsedY = _parseEvYearUi(bEvs[k].Event_Year);
+          var yearKey = parsedY !== null ? String(parsedY) : (String(bEvs[k].Event_Year || '').trim() || 'UNKNOWN');
+          var isPos = (!!POSITIVE_CATEGORIES_UI[cat] || eff > 0) && eff > 0;
+          if (isPos) {
+            posRawByYear[yearKey] = Math.round(((posRawByYear[yearKey] || 0) + eff) * 10) / 10;
+          } else {
+            negTotal += eff;
+          }
 
           var ft = normalizeFsType(cat, bEvs[k].Is_Food_Safety);
           if (ft === 'intentional') {
             fsIntAll += 1;
           } else if (ft === 'supplier') {
             fsSupAll += 1;
-            if (age <= 5) {
+            if (!priorOwner && age <= 5) {
               fsSupRecent5 += 1;
             }
           }
           if (cat === '隱私-資安疏失') {
             privacyNegAll += 1;
-            if (age <= 5) {
+            if (!priorOwner && age <= 5) {
               privacyNegRecent5 += 1;
             }
           }
           if (MAJOR_NEGATIVE_CATEGORIES_UI[cat]) {
             hasAnyMajorNeg = true;
-            if (age <= 5) {
+            if (!priorOwner && age <= 5) {
               hasRecent5MajorNeg = true;
             }
           }
@@ -755,15 +940,39 @@
           evDetails.push({
             ev: bEvs[k],
             cat: cat,
+            yearKey: yearKey,
             rawDelta: rawDelta,
             mult: mult,
             decay: decayInfo.factor,
             isRecidivist: decayInfo.isRecidivist,
+            isPriorOwner: priorOwner,
+            isPositive: isPos,
+            yearPositiveCapped: false,
+            yearPositiveRawTotal: null,
             eff: eff
           });
         }
 
-        var finalScore = Math.round(score);
+        var cappedPositiveYears = {};
+        var posTotalCapped = 0;
+        for (var yk in posRawByYear) {
+          if (Object.prototype.hasOwnProperty.call(posRawByYear, yk)) {
+            if (posRawByYear[yk] > posCap) {
+              posTotalCapped += posCap;
+              cappedPositiveYears[yk] = { rawTotal: posRawByYear[yk], cappedTotal: posCap };
+            } else {
+              posTotalCapped += posRawByYear[yk];
+            }
+          }
+        }
+        for (var dIdx = 0; dIdx < evDetails.length; dIdx++) {
+          if (evDetails[dIdx].isPositive && cappedPositiveYears[evDetails[dIdx].yearKey]) {
+            evDetails[dIdx].yearPositiveCapped = true;
+            evDetails[dIdx].yearPositiveRawTotal = cappedPositiveYears[evDetails[dIdx].yearKey].rawTotal;
+          }
+        }
+
+        var finalScore = Math.round(limits.baseScore + negTotal + posTotalCapped);
         var existingFlag = String(b.Red_Flag_Status || 'NORMAL').trim().toUpperCase() || 'NORMAL';
         var existingReason = String(b.Red_Flag_Reason || '').trim();
         var redFlag = 'NORMAL';
@@ -851,8 +1060,20 @@
           fsCount: fsIntAll + fsSupAll,
           redFlag: redFlag,
           redReason: redReason,
-          parentGroup: g
+          parentGroup: g,
+          cappedPositiveYears: cappedPositiveYears,
+          annualPositiveCap: posCap,
+          taintLevel: 'none',
+          taintSources: []
         });
+      }
+
+      for (var t = 0; t < enriched.length; t++) {
+        if (enriched[t].redFlag !== 'BLACKLISTED' && enriched[t].raw.Status !== 'PENDING_BACKFILL') {
+          var tInfo = _classifyGroupTaintUi(enriched[t], enriched);
+          enriched[t].taintLevel = tInfo.level;
+          enriched[t].taintSources = tInfo.sources;
+        }
       }
 
       return {
@@ -892,7 +1113,7 @@
         var it = state.items[i];
         if (it.redFlag === 'BLACKLISTED') {
           blCount += 1;
-        } else if (it.redFlag !== 'PROBATION' && it.raw.Status !== 'PENDING_BACKFILL' && !state.blacklistedGroups[it.parentGroup] && it.score > 60) {
+        } else if (it.redFlag !== 'PROBATION' && it.raw.Status !== 'PENDING_BACKFILL' && it.taintLevel !== 'strong' && it.score > 60) {
           brightCount += 1;
         }
       }
@@ -977,7 +1198,8 @@
       var isPendingRow = br.Status === 'PENDING_BACKFILL';
       var isBlRow = item.redFlag === 'BLACKLISTED';
       var isProbRow = item.redFlag === 'PROBATION';
-      var isTainted = !!state.blacklistedGroups[item.parentGroup];
+      var isStrongTainted = item.taintLevel === 'strong';
+      var isWeakTainted = item.taintLevel === 'weak';
       var cardClass = 'brand-card';
       var badges = '';
 
@@ -990,20 +1212,22 @@
       } else if (isProbRow) {
         cardClass += ' low';
         badges += '<span class="badge badge-warn">🟡 留校察看（PROBATION）</span>';
-      } else if (rawData.pendingCount === 0 && !isTainted && item.score > 60) {
+      } else if (rawData.pendingCount === 0 && !isStrongTainted && item.score > 60) {
         cardClass += ' bright';
         badges += '<span class="badge badge-good">✨ 超亮候選</span>';
       } else if (item.score < 40) {
         cardClass += ' low';
         badges += '<span class="badge badge-danger">🔴 低分警戒</span>';
       }
-      if (!isBlRow && isTainted && rawData.pendingCount === 0) {
-        badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（連坐排除超亮）</span>';
+      if (!isBlRow && isStrongTainted && rawData.pendingCount === 0) {
+        badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（強關聯連坐排除超亮）</span>';
+      } else if (!isBlRow && isWeakTainted && rawData.pendingCount === 0) {
+        badges += '<span class="badge badge-warn">⚠️ 同集團另有負面紀錄（弱關聯：' + escHtml((item.taintSources || []).join('、')) + '），請自行斟酌</span>';
       }
 
       var gMin = state.groupMinScore[item.parentGroup];
       var groupWarn = '';
-      if (!isBlRow && !isTainted && gMin !== undefined && gMin < 50) {
+      if (!isBlRow && !isStrongTainted && !isWeakTainted && gMin !== undefined && gMin < 50) {
         groupWarn = ' ｜ <span style="color:#b45309;">同集團最低分 ' + escHtml(gMin) + '</span>';
       }
 
@@ -1037,16 +1261,24 @@
         if (!item.evDetails || item.evDetails.length === 0) {
           html += '<div style="font-size:13px;color:var(--muted);">尚無符合計分門檻之事件紀錄（維持基準分 60）。</div>';
         } else {
+          var shownCapYears = {};
+          var capVal = item.annualPositiveCap || ANNUAL_POSITIVE_CAP_UI;
           for (var ei = 0; ei < item.evDetails.length; ei++) {
             var det = item.evDetails[ei];
             var ev = det.ev;
             var signRaw = det.rawDelta >= 0 ? ('+' + det.rawDelta) : String(det.rawDelta);
             var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
             var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
+            var priorBadge = det.isPriorOwner ? ' <span class="badge badge-gray">[前經營團隊紀錄]</span>' : '';
+            var capNote = '';
+            if (det.yearPositiveCapped && !shownCapYears[det.yearKey]) {
+              shownCapYears[det.yearKey] = true;
+              capNote = ' <span style="color:#b45309;font-size:12px;">（該年正面加分已達 +' + escHtml(capVal) + ' 上限，原計 +' + escHtml(det.yearPositiveRawTotal) + '）</span>';
+            }
             var url = safeUrl(ev.Source_URL);
             var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
             html += '<div class="event-item">';
-            html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
+            html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
             html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
             html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
             html += '</div>';
@@ -1065,12 +1297,12 @@
         var it = state.items[i];
         var isBl = it.redFlag === 'BLACKLISTED';
         var isPending = it.raw.Status === 'PENDING_BACKFILL';
-        var isTainted = !!state.blacklistedGroups[it.parentGroup];
+        var isStrongTainted = it.taintLevel === 'strong';
 
         if (viewMode === 'blacklisted' && !isBl) {
           continue;
         }
-        if (viewMode === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isTainted || it.score <= 60)) {
+        if (viewMode === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isStrongTainted || it.score <= 60)) {
           continue;
         }
         list.push(it);
@@ -1168,7 +1400,7 @@
         var b = it.raw;
         var isPending = b.Status === 'PENDING_BACKFILL';
         var isBl = it.redFlag === 'BLACKLISTED';
-        var isGroupTainted = !!state.blacklistedGroups[it.parentGroup];
+        var isGroupStrongTainted = it.taintLevel === 'strong';
 
         if (catFilter && String(b.Category || '') !== catFilter) {
           continue;
@@ -1182,7 +1414,7 @@
         if (groupFilter === 'low' && (isBl || it.redFlag === 'PROBATION' || isPending || it.score >= 40)) {
           continue;
         }
-        if (groupFilter === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isGroupTainted || it.score <= 60)) {
+        if (groupFilter === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isGroupStrongTainted || it.score <= 60)) {
           continue;
         }
         if (groupFilter === 'pending' && !isPending) {
