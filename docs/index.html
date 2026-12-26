@@ -389,12 +389,16 @@
     var CUSTOM_BRANDS_KEY = 'bbr_public_custom_brands_v1';
 
     var DEFAULT_WEIGHT_DEFS = [
-      { Category: '食安-明知故意', Multiplier: 1.0, Note: '明知有問題仍出貨/改標；預設累計 2 次觸發黑名單' },
-      { Category: '食安-監督不周', Multiplier: 1.0, Note: '誤用黑心供應商原料/把關不周；預設累計 5 次觸發黑名單' },
+      { Category: '食安-明知故意', Multiplier: 1.0, Note: '明知有問題仍出貨/改標；不分年份累計達 2 次觸發紅線' },
+      { Category: '食安-監督不周', Multiplier: 1.0, Note: '誤用黑心供應商原料/把關不周；近 5 年累計達 5 次觸發黑名單' },
       { Category: '隱私詐欺', Multiplier: 1.0, Note: '未經同意盜用個資、演算法操控、定價詐欺' },
       { Category: '環境破壞', Multiplier: 1.0, Note: '偷排廢水廢氣、有害污染' },
-      { Category: '領導人道德', Multiplier: 1.0, Note: '重大違法醜聞、歧視言論、包庇犯罪' },
-      { Category: '危機處理負面', Multiplier: 1.0, Note: '推卸責任、提告吹哨者、口頭道歉卻累犯' },
+      { Category: '高層-詐欺與盜用', Multiplier: 1.0, Note: '盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）' },
+      { Category: '高層-重大犯罪與包庇', Multiplier: 1.0, Note: '賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）' },
+      { Category: '高層-打壓與濫訴', Multiplier: 1.0, Note: '提告吹哨者、揭露真相的消費者或記者、阻礙調查' },
+      { Category: '高層-性騷與霸凌', Multiplier: 1.0, Note: '高層涉入職場性騷擾或嚴重霸凌、知情包庇（扣分記帳，不單獨直接封殺）' },
+      { Category: '高層-爭議言論', Multiplier: 1.0, Note: '創始人/高層歧視、失言或爭議政治表態（不觸發紅線，可自行調為 0~0.3）' },
+      { Category: '危機處理負面', Multiplier: 1.0, Note: '推卸責任、口頭道歉卻累犯' },
       { Category: '勞資', Multiplier: 1.0, Note: '一般超時/欠薪爭議（勞工可離職反映，基準分較低）' },
       { Category: '對客戶好', Multiplier: 1.0, Note: '對產品安全、便利性與品質有直接幫助（正面權重主力）' },
       { Category: '危機處理正面', Multiplier: 1.0, Note: '未被踢爆即主動召回（+3~+8）或被踢爆後迅速補救' },
@@ -412,11 +416,18 @@
 
     var NEGATIVE_CATEGORIES_PUB = {
       '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
-      '隱私詐欺': true, '環境破壞': true, '領導人道德': true, '危機處理負面': true, '勞資': true
+      '隱私詐欺': true, '環境破壞': true,
+      '高層-詐欺與盜用': true, '高層-重大犯罪與包庇': true, '高層-打壓與濫訴': true, '高層-性騷與霸凌': true,
+      '領導人道德': true, '危機處理負面': true, '勞資': true
+    };
+    var DECAY_EXEMPT_PUB = {
+      '高層-爭議言論': true
     };
     var MAJOR_NEGATIVE_CATEGORIES_PUB = {
       '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
-      '隱私詐欺': true, '環境破壞': true, '領導人道德': true
+      '隱私詐欺': true, '環境破壞': true,
+      '高層-詐欺與盜用': true, '高層-重大犯罪與包庇': true, '高層-打壓與濫訴': true, '高層-性騷與霸凌': true,
+      '領導人道德': true
     };
 
     function escHtml(str) {
@@ -508,6 +519,7 @@
       if (mode === 'STRICT') { return { factor: 1.0, isRecidivist: false }; }
       var age = _computeAgePub(evYear, currentYear);
       var base = age <= 3 ? 1.0 : (age <= 7 ? 0.6 : 0.3);
+      if (DECAY_EXEMPT_PUB[cat]) { return { factor: base, isRecidivist: false }; }
       var isNeg = !!NEGATIVE_CATEGORIES_PUB[cat] || rawDelta < 0;
       if (isNeg && age > 3 && recentNegCats[cat]) {
         return { factor: 1.0, isRecidivist: true };
@@ -549,7 +561,7 @@
           var c1 = String(bEvs[r1].Category || '').trim();
           var d1 = parseFloat(bEvs[r1].Score_Delta);
           if (isNaN(d1)) { d1 = 0; }
-          if ((NEGATIVE_CATEGORIES_PUB[c1] || d1 < 0) && _computeAgePub(bEvs[r1].Event_Year, currentYear) <= 3 && c1) {
+          if (!DECAY_EXEMPT_PUB[c1] && (NEGATIVE_CATEGORIES_PUB[c1] || d1 < 0) && _computeAgePub(bEvs[r1].Event_Year, currentYear) <= 3 && c1) {
             recentNegCats[c1] = true;
           }
         }

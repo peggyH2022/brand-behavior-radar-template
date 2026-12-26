@@ -34,15 +34,19 @@ UNLISTED_HEADERS = [
 WEIGHTS_HEADERS = ["Category", "Multiplier", "Note"]
 
 DEFAULT_WEIGHTS = [
-    ["食安-明知故意", 1.0, "明知有問題仍出貨/改標；累計達 2 次觸發黑名單"],
-    ["食安-監督不周", 1.0, "誤用黑心供應商原料/把關不周；累計達 5 次觸發黑名單"],
+    ["食安-明知故意", 1.0, "明知有問題仍出貨/改標；不分年份累計達 2 次觸發紅線"],
+    ["食安-監督不周", 1.0, "誤用黑心供應商原料/把關不周；近 5 年累計達 5 次觸發黑名單"],
     ["隱私詐欺", 1.0, "未經同意盜用個資、演算法操控、定價詐欺"],
     ["環境破壞", 1.0, "偷排廢水廢氣、有害污染"],
-    ["領導人道德", 1.0, "重大違法醜聞、歧視言論、包庇犯罪"],
-    ["危機處理負面", 1.0, "推卸責任、提告吹哨者、口頭道歉卻累犯"],
+    ["高層-詐欺與盜用", 1.0, "盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）"],
+    ["高層-重大犯罪與包庇", 1.0, "賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）"],
+    ["高層-打壓與濫訴", 1.0, "提告吹哨者、揭露真相的消費者或記者、阻礙調查"],
+    ["高層-性騷與霸凌", 1.0, "高層涉入職場性騷擾或嚴重霸凌、知情包庇（扣分記帳，不單獨直接封殺）"],
+    ["高層-爭議言論", 1.0, "創始人/高層歧視、失言或爭議政治表態（不觸發紅線，可自行調為 0~0.3）"],
+    ["危機處理負面", 1.0, "推卸責任、口頭道歉卻累犯"],
     ["勞資", 1.0, "一般超時/欠薪爭議（勞工可離職反映，基準分較低）"],
     ["對客戶好", 1.0, "提升消費者安全/便利/體驗、主動退換貨賠償"],
-    ["危機處理正面", 1.0, "主動預防性下架、實質補救與制度修正"],
+    ["危機處理正面", 1.0, "未被踢爆即主動召回（+3~+8）或被踢爆後迅速補救"],
     ["自願環保", 1.0, "非法規強制、自發性環保投入（法定要求不計分）"],
     ["公益回饋", 1.0, "針對無關第三人的純公益捐款或無償援助"],
 ]
@@ -84,9 +88,7 @@ class SheetsClient:
         self.unlisted_ws = self._get_or_create_ws("Unlisted_Alerts", UNLISTED_HEADERS)
         self.weights_ws = self._get_or_create_ws("Weights", WEIGHTS_HEADERS)
 
-        if len(self.weights_ws.get_all_records()) == 0:
-            self.weights_ws.append_rows(DEFAULT_WEIGHTS)
-            print("[SheetsClient] 已自動建立 Weights 權重設定分頁。")
+        self.sync_missing_weights()
 
         if len(self.brands_ws.get_all_records()) == 0:
             init_path = Path("data/initial_brands.json")
@@ -104,6 +106,16 @@ class SheetsClient:
                 self.brands_ws.append_rows(rows)
                 print(f"[SheetsClient] 已自動匯入 {len(rows)} 筆初始品牌至 Brands 分頁。")
 
+    def sync_missing_weights(self) -> int:
+        """安全補齊 Weights 分頁中缺少的預設類別（不覆蓋、不刪除任何既有倍率與舊類別）。"""
+        existing_rows = self.weights_ws.get_all_records()
+        existing_cats = {str(r.get("Category", "")).strip() for r in existing_rows if str(r.get("Category", "")).strip()}
+        missing_rows = [row for row in DEFAULT_WEIGHTS if row[0] not in existing_cats]
+        if missing_rows:
+            self.weights_ws.append_rows(missing_rows)
+            print(f"[SheetsClient] 已安全補齊 {len(missing_rows)} 筆缺漏 Weights 類別（未更動既有倍率）。")
+        return len(missing_rows)
+
     def get_weights(self) -> Dict[str, float]:
         weights: Dict[str, float] = {}
         for row in self.weights_ws.get_all_records():
@@ -114,11 +126,13 @@ class SheetsClient:
                 weights[cat] = float(row.get("Multiplier", 1.0))
             except (TypeError, ValueError):
                 weights[cat] = 1.0
-        # 相容舊資料類別名稱
+        # 相容舊資料類別名稱（不報錯、保留既有設定）
         if "食安健康" not in weights:
             weights["食安健康"] = weights.get("食安-監督不周", 1.0)
         if "公益誠信" not in weights:
             weights["公益誠信"] = weights.get("公益回饋", 1.0)
+        if "領導人道德" not in weights:
+            weights["領導人道德"] = 1.0
         return weights
 
     def get_brands(self) -> List[Dict[str, Any]]:
@@ -218,7 +232,7 @@ class SheetsClient:
         red_reason = eval_res["red_reason"]
 
         for ev in new_events:
-            if ev.get("trigger_red_flag"):
+            if ev.get("trigger_red_flag") and str(ev.get("category", "")).strip() != "高層-爭議言論":
                 red_flag = "BLACKLISTED"
                 red_reason = ev.get("red_flag_reason") or ev.get("what_happened", "")
 

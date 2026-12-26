@@ -18,9 +18,17 @@ var NEGATIVE_CATEGORIES = {
   '食安健康': true,
   '隱私詐欺': true,
   '環境破壞': true,
+  '高層-詐欺與盜用': true,
+  '高層-重大犯罪與包庇': true,
+  '高層-打壓與濫訴': true,
+  '高層-性騷與霸凌': true,
   '領導人道德': true,
   '危機處理負面': true,
   '勞資': true
+};
+
+var DECAY_EXEMPT_FROM_RECIDIVISM = {
+  '高層-爭議言論': true
 };
 
 var MAJOR_NEGATIVE_CATEGORIES = {
@@ -29,6 +37,10 @@ var MAJOR_NEGATIVE_CATEGORIES = {
   '食安健康': true,
   '隱私詐欺': true,
   '環境破壞': true,
+  '高層-詐欺與盜用': true,
+  '高層-重大犯罪與包庇': true,
+  '高層-打壓與濫訴': true,
+  '高層-性騷與霸凌': true,
   '領導人道德': true
 };
 
@@ -85,6 +97,9 @@ function _computeEventDecay(eventYear, category, rawDelta, recentNegCategories, 
   var age = _computeEventAge(eventYear, currentYear);
   var base = age <= 3 ? 1.0 : (age <= 7 ? 0.6 : 0.3);
   var cat = String(category || '').trim();
+  if (DECAY_EXEMPT_FROM_RECIDIVISM[cat]) {
+    return { factor: base, isRecidivist: false };
+  }
   var isNeg = !!NEGATIVE_CATEGORIES[cat] || rawDelta < 0;
   if (isNeg && age > RECIDIVISM_WINDOW_YEARS && recentNegCategories[cat]) {
     return { factor: 1.0, isRecidivist: true };
@@ -93,15 +108,19 @@ function _computeEventDecay(eventYear, category, rawDelta, recentNegCategories, 
 }
 
 var DEFAULT_WEIGHT_ROWS = [
-  ['食安-明知故意', 1.0, '明知有問題仍出貨/改標；累計達 2 次觸發黑名單'],
-  ['食安-監督不周', 1.0, '誤用黑心供應商原料/把關不周；累計達 5 次觸發黑名單'],
+  ['食安-明知故意', 1.0, '明知有問題仍出貨/改標；不分年份累計達 2 次觸發紅線'],
+  ['食安-監督不周', 1.0, '誤用黑心供應商原料/把關不周；近 5 年累計達 5 次觸發黑名單'],
   ['隱私詐欺', 1.0, '未經同意盜用個資、演算法操控、定價詐欺'],
   ['環境破壞', 1.0, '偷排廢水廢氣、有害污染'],
-  ['領導人道德', 1.0, '重大違法醜聞、歧視言論、包庇犯罪'],
-  ['危機處理負面', 1.0, '推卸責任、提告吹哨者、口頭道歉卻累犯'],
+  ['高層-詐欺與盜用', 1.0, '盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）'],
+  ['高層-重大犯罪與包庇', 1.0, '賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）'],
+  ['高層-打壓與濫訴', 1.0, '提告吹哨者、揭露真相的消費者或記者、阻礙調查'],
+  ['高層-性騷與霸凌', 1.0, '高層涉入職場性騷擾或嚴重霸凌、知情包庇（扣分記帳，不單獨直接封殺）'],
+  ['高層-爭議言論', 1.0, '創始人/高層歧視、失言或爭議政治表態（不觸發紅線，可自行調為 0~0.3）'],
+  ['危機處理負面', 1.0, '推卸責任、口頭道歉卻累犯'],
   ['勞資', 1.0, '一般超時/欠薪爭議（勞工可離職反映，基準分較低）'],
   ['對客戶好', 1.0, '提升消費者安全/便利/體驗、主動退換貨賠償'],
-  ['危機處理正面', 1.0, '主動預防性下架、實質補救與制度修正'],
+  ['危機處理正面', 1.0, '未被踢爆即主動召回（+3~+8）或被踢爆後迅速補救'],
   ['自願環保', 1.0, '非法規強制、自發性環保投入（法定要求不計分）'],
   ['公益回饋', 1.0, '針對無關第三人的純公益捐款或無償援助']
 ];
@@ -227,11 +246,40 @@ function _buildWeightsMap(weightRows) {
   if (weights['公益誠信'] === undefined) {
     weights['公益誠信'] = weights['公益回饋'] !== undefined ? weights['公益回饋'] : 1.0;
   }
+  if (weights['領導人道德'] === undefined) {
+    weights['領導人道德'] = 1.0;
+  }
   return weights;
+}
+
+function _syncMissingWeights(book) {
+  var ws = book.getSheetByName('Weights');
+  if (!ws) {
+    return;
+  }
+  var existingRows = _sheetToObjects(ws);
+  var existingMap = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var c = String(existingRows[i].Category || '').trim();
+    if (c) {
+      existingMap[c] = true;
+    }
+  }
+  var missing = [];
+  for (var j = 0; j < DEFAULT_WEIGHT_ROWS.length; j++) {
+    if (!existingMap[DEFAULT_WEIGHT_ROWS[j][0]]) {
+      missing.push(DEFAULT_WEIGHT_ROWS[j]);
+    }
+  }
+  if (missing.length > 0) {
+    var startRow = ws.getLastRow() + 1;
+    ws.getRange(startRow, 1, missing.length, 3).setValues(missing);
+  }
 }
 
 function getDashboardData() {
   var book = _getBook();
+  _syncMissingWeights(book);
   var brands = _sheetToObjects(book.getSheetByName('Brands'));
   var events = _sheetToObjects(book.getSheetByName('Events'));
   var unlisted = _sheetToObjects(book.getSheetByName('Unlisted_Alerts'));
@@ -553,6 +601,11 @@ var VALID_EVENT_CATEGORIES = {
   '食安-監督不周': true,
   '隱私詐欺': true,
   '環境破壞': true,
+  '高層-詐欺與盜用': true,
+  '高層-重大犯罪與包庇': true,
+  '高層-打壓與濫訴': true,
+  '高層-性騷與霸凌': true,
+  '高層-爭議言論': true,
   '領導人道德': true,
   '危機處理負面': true,
   '勞資': true,
@@ -691,7 +744,7 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
         d1 = 0;
       }
       var age1 = _computeEventAge(bEvs[r1].Event_Year, currentYear);
-      if ((NEGATIVE_CATEGORIES[c1] || d1 < 0) && age1 <= RECIDIVISM_WINDOW_YEARS && c1) {
+      if (!DECAY_EXEMPT_FROM_RECIDIVISM[c1] && (NEGATIVE_CATEGORIES[c1] || d1 < 0) && age1 <= RECIDIVISM_WINDOW_YEARS && c1) {
         recentNegCats[c1] = true;
       }
     }
@@ -954,7 +1007,7 @@ function importDeepResearchEvents(defaultBrandId, rawEvents) {
       isFsBool = true;
     }
 
-    if (ev.trigger_red_flag === true || String(ev.trigger_red_flag || '').trim().toUpperCase() === 'TRUE') {
+    if (cat !== '高層-爭議言論' && (ev.trigger_red_flag === true || String(ev.trigger_red_flag || '').trim().toUpperCase() === 'TRUE')) {
       manualRedFlags[targetBid] = _sanitizeCellText(ev.red_flag_reason || what);
     }
 

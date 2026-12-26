@@ -515,9 +515,16 @@
       '食安健康': true,
       '隱私詐欺': true,
       '環境破壞': true,
+      '高層-詐欺與盜用': true,
+      '高層-重大犯罪與包庇': true,
+      '高層-打壓與濫訴': true,
+      '高層-性騷與霸凌': true,
       '領導人道德': true,
       '危機處理負面': true,
       '勞資': true
+    };
+    var DECAY_EXEMPT_UI = {
+      '高層-爭議言論': true
     };
     var MAJOR_NEGATIVE_CATEGORIES_UI = {
       '食安-明知故意': true,
@@ -525,6 +532,10 @@
       '食安健康': true,
       '隱私詐欺': true,
       '環境破壞': true,
+      '高層-詐欺與盜用': true,
+      '高層-重大犯罪與包庇': true,
+      '高層-打壓與濫訴': true,
+      '高層-性騷與霸凌': true,
       '領導人道德': true
     };
 
@@ -533,6 +544,11 @@
       '食安-監督不周': true,
       '隱私詐欺': true,
       '環境破壞': true,
+      '高層-詐欺與盜用': true,
+      '高層-重大犯罪與包庇': true,
+      '高層-打壓與濫訴': true,
+      '高層-性騷與霸凌': true,
+      '高層-爭議言論': true,
       '領導人道德': true,
       '危機處理負面': true,
       '勞資': true,
@@ -620,6 +636,9 @@
       }
       var age = _computeEvAgeUi(evYear, currentYear);
       var base = age <= 3 ? 1.0 : (age <= 7 ? 0.6 : 0.3);
+      if (DECAY_EXEMPT_UI[cat]) {
+        return { factor: base, isRecidivist: false };
+      }
       var isNeg = !!NEGATIVE_CATEGORIES_UI[cat] || rawDelta < 0;
       if (isNeg && age > 3 && recentNegCats[cat]) {
         return { factor: 1.0, isRecidivist: true };
@@ -668,7 +687,7 @@
             d1 = 0;
           }
           var age1 = _computeEvAgeUi(bEvs[r1].Event_Year, currentYear);
-          if ((NEGATIVE_CATEGORIES_UI[c1] || d1 < 0) && age1 <= 3 && c1) {
+          if (!DECAY_EXEMPT_UI[c1] && (NEGATIVE_CATEGORIES_UI[c1] || d1 < 0) && age1 <= 3 && c1) {
             recentNegCats[c1] = true;
           }
         }

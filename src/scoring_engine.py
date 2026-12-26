@@ -19,9 +19,17 @@ NEGATIVE_CATEGORIES = {
     "食安健康",
     "隱私詐欺",
     "環境破壞",
+    "高層-詐欺與盜用",
+    "高層-重大犯罪與包庇",
+    "高層-打壓與濫訴",
+    "高層-性騷與霸凌",
     "領導人道德",
     "危機處理負面",
     "勞資",
+}
+
+DECAY_EXEMPT_FROM_RECIDIVISM = {
+    "高層-爭議言論",
 }
 
 MAJOR_NEGATIVE_CATEGORIES = {
@@ -30,6 +38,10 @@ MAJOR_NEGATIVE_CATEGORIES = {
     "食安健康",
     "隱私詐欺",
     "環境破壞",
+    "高層-詐欺與盜用",
+    "高層-重大犯罪與包庇",
+    "高層-打壓與濫訴",
+    "高層-性騷與霸凌",
     "領導人道德",
 }
 
@@ -99,6 +111,8 @@ def compute_event_decay(
     age = compute_event_age(event_year, current_year)
     base = _base_decay_factor(age, mode)
     cat = str(category or "").strip()
+    if cat in DECAY_EXEMPT_FROM_RECIDIVISM:
+        return base, False
     is_negative = (cat in NEGATIVE_CATEGORIES) or (raw_delta < 0)
 
     if is_negative and age > RECIDIVISM_WINDOW_YEARS and cat in recent_neg_categories:
@@ -134,7 +148,7 @@ def evaluate_brand_events(
         except (TypeError, ValueError):
             raw_delta = 0.0
         age = compute_event_age(_read_field(ev, "Event_Year", "event_year", ""), ref_year)
-        if ((cat in NEGATIVE_CATEGORIES) or (raw_delta < 0)) and age <= RECIDIVISM_WINDOW_YEARS:
+        if cat not in DECAY_EXEMPT_FROM_RECIDIVISM and ((cat in NEGATIVE_CATEGORIES) or (raw_delta < 0)) and age <= RECIDIVISM_WINDOW_YEARS:
             if cat:
                 recent_neg_categories.add(cat)
 
