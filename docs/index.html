@@ -245,6 +245,18 @@
     .weight-sum-pill.customized { background: #dbeafe; color: #1d4ed8; }
     .weight-group-body { padding: 4px 14px 10px; border-top: 1px solid var(--border); }
     .weight-group-body .weight-row:last-child { border-bottom: none; }
+    .ev-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+    .ev-toolbar select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; background: #fff; color: var(--text); }
+    .ev-group { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; background: #ffffff; overflow: hidden; }
+    .ev-group-head { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 12px; background: #f8fafc; border: none; cursor: pointer; text-align: left; font-size: 13px; font-weight: 700; color: var(--text); }
+    .ev-group-head:hover { background: #f1f5f9; }
+    .ev-group-body { padding: 10px 12px 2px; border-top: 1px solid var(--border); }
+    .ev-group-body .event-item { padding-bottom: 8px; border-bottom: 1px dashed #e2e8f0; }
+    .ev-group-body .event-item:last-child { border-bottom: none; }
+    .ev-score-pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .ev-score-pos { background: #dcfce7; color: #166534; }
+    .ev-score-neg { background: #fee2e2; color: #991b1b; }
+    .ev-score-zero { background: #e2e8f0; color: #334155; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
     .form-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
     .form-field input, .form-field select { width: 100%; }
@@ -456,6 +468,8 @@
     var customBrands = [];
     var expandedBrands = {};
     var expandedWeightGroups = {};
+    var expandedEventGroups = {};
+    var eventYearSort = 'desc';
 
     var ANNUAL_POSITIVE_CAP_PUB = 25;
     var POSITIVE_CATEGORIES_PUB = {
@@ -894,6 +908,95 @@
       renderRadar();
     }
 
+    var EVENT_GROUP_DEFS_PUB = [
+      { key: 'food', title: '🍽️ 食安把關', cats: ['食安-明知故意', '食安-監督不周', '食安健康'] },
+      { key: 'privacy', title: '🔐 隱私與資安', cats: ['隱私-故意盜賣', '隱私-資安疏失', '隱私詐欺'] },
+      { key: 'exec', title: '👔 高層道德與治理', cats: ['高層-詐欺與盜用', '高層-重大犯罪與包庇', '高層-打壓與濫訴', '高層-性騷與霸凌', '高層-爭議言論', '領導人道德'] },
+      { key: 'conduct', title: '⚖️ 誠信、環境與勞資', cats: ['誠信-行銷與標示', '環境破壞', '危機處理負面', '勞資'] },
+      { key: 'positive', title: '🌟 正面行為與危機處理', cats: ['對客戶好', '危機處理正面', '自願環保', '公益回饋', '公益誠信'] }
+    ];
+
+    function _resolveEventGroupKeyPub(cat) {
+      var c = String(cat || '').trim();
+      for (var g = 0; g < EVENT_GROUP_DEFS_PUB.length; g++) {
+        var list = EVENT_GROUP_DEFS_PUB[g].cats;
+        for (var k = 0; k < list.length; k++) {
+          if (list[k] === c) { return EVENT_GROUP_DEFS_PUB[g].key; }
+        }
+      }
+      return 'other';
+    }
+
+    function _buildBrandEventGroupsPub(evDetails) {
+      var buckets = {};
+      for (var i = 0; i < evDetails.length; i++) {
+        var det = evDetails[i];
+        var gKey = _resolveEventGroupKeyPub(det.cat);
+        if (!buckets[gKey]) { buckets[gKey] = []; }
+        buckets[gKey].push(det);
+      }
+      var orderDefs = EVENT_GROUP_DEFS_PUB.slice();
+      orderDefs.push({ key: 'other', title: '🗂️ 其他紀錄', cats: [] });
+      var result = [];
+      for (var d = 0; d < orderDefs.length; d++) {
+        var def = orderDefs[d];
+        var arr = buckets[def.key];
+        if (!arr || arr.length === 0) { continue; }
+        arr.sort(function(a, b) {
+          var yA = _parseYearPub(a.ev.Event_Year) || 0;
+          var yB = _parseYearPub(b.ev.Event_Year) || 0;
+          if (yA !== yB) { return eventYearSort === 'asc' ? (yA - yB) : (yB - yA); }
+          var dA = String(a.ev.Event_Date || '');
+          var dB = String(b.ev.Event_Date || '');
+          return eventYearSort === 'asc' ? dA.localeCompare(dB) : dB.localeCompare(dA);
+        });
+        var negSum = 0;
+        var posByYear = {};
+        var hasCapped = false;
+        for (var j = 0; j < arr.length; j++) {
+          var it = arr[j];
+          if (it.isPositive && it.eff > 0) {
+            var yk = it.yearKey || 'UNKNOWN';
+            posByYear[yk] = Math.round(((posByYear[yk] || 0) + it.eff) * 10) / 10;
+          } else {
+            negSum = Math.round((negSum + it.eff) * 10) / 10;
+          }
+        }
+        var posSumCapped = 0;
+        for (var yr in posByYear) {
+          if (Object.prototype.hasOwnProperty.call(posByYear, yr)) {
+            if (posByYear[yr] > ANNUAL_POSITIVE_CAP_PUB) {
+              posSumCapped = Math.round((posSumCapped + ANNUAL_POSITIVE_CAP_PUB) * 10) / 10;
+              hasCapped = true;
+            } else {
+              posSumCapped = Math.round((posSumCapped + posByYear[yr]) * 10) / 10;
+            }
+          }
+        }
+        result.push({ key: def.key, title: def.title, items: arr, totalEff: Math.round((negSum + posSumCapped) * 10) / 10, hasCapped: hasCapped });
+      }
+      return result;
+    }
+
+    function onEventYearSortChange(val) {
+      eventYearSort = val === 'asc' ? 'asc' : 'desc';
+      renderRadar();
+    }
+
+    function toggleEventGroup(brandId, groupKey) {
+      var k = String(brandId || '') + '|' + String(groupKey || '');
+      expandedEventGroups[k] = !expandedEventGroups[k];
+      renderRadar();
+    }
+
+    function toggleAllBrandEventGroups(brandId, openFlag) {
+      var keys = ['food', 'privacy', 'exec', 'conduct', 'positive', 'other'];
+      for (var i = 0; i < keys.length; i++) {
+        expandedEventGroups[String(brandId || '') + '|' + keys[i]] = !!openFlag;
+      }
+      renderRadar();
+    }
+
     function renderStats(state) {
       var blCount = 0;
       var brightCount = 0;
@@ -1019,32 +1122,55 @@
         html += '<button class="timeline-toggle" onclick="toggleTimeline(\'' + escHtml(bid) + '\')">' + (isOpen ? '▼ 收合事件時間軸' : '▶ 展開事件時間軸（' + item.events.length + ' 筆）') + '</button>';
 
         if (isOpen) {
-          html += '<div class="timeline">';
+          html += '<div class="timeline" style="padding-left:0;border-left:none;">';
           if (!item.evDetails || item.evDetails.length === 0) {
             var emptyNote = br._isSimulated
               ? '此為本地模擬新增品牌；在你的私人正式版中，隔天 08:23 GitHub Actions 會自動呼叫 AI 補齊母集團／關鍵字／語系並完成歷史事件回補！'
               : '尚無符合計分門檻之事件紀錄（維持基準分 60；可藉此區分「安靜少新聞」與「高曝光正負抵銷」）。';
             html += '<div style="font-size:13px;color:var(--muted);">' + escHtml(emptyNote) + '</div>';
           } else {
-            var shownCapYears = {};
-            for (var ei = 0; ei < item.evDetails.length; ei++) {
-              var det = item.evDetails[ei];
-              var ev = det.ev;
-              var signRaw = det.rawDelta >= 0 ? ('+' + det.rawDelta) : String(det.rawDelta);
-              var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
-              var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
-              var priorBadge = det.isPriorOwner ? ' <span class="badge badge-gray">[前經營團隊紀錄]</span>' : '';
-              var capNote = '';
-              if (det.yearPositiveCapped && !shownCapYears[det.yearKey]) {
-                shownCapYears[det.yearKey] = true;
-                capNote = ' <span style="color:#b45309;font-size:12px;">（該年正面加分已達 +' + ANNUAL_POSITIVE_CAP_PUB + ' 上限，原計 +' + escHtml(det.yearPositiveRawTotal) + '）</span>';
+            var evGroups = _buildBrandEventGroupsPub(item.evDetails);
+            var descSel = eventYearSort !== 'asc' ? ' selected' : '';
+            var ascSel = eventYearSort === 'asc' ? ' selected' : '';
+            html += '<div class="ev-toolbar">';
+            html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-weight:700;color:var(--muted);">📅 細節年份排序：</span>';
+            html += '<select onchange="onEventYearSortChange(this.value)"><option value="desc"' + descSel + '>由新到舊（預設）</option><option value="asc"' + ascSel + '>由舊到新</option></select></div>';
+            html += '<div style="display:flex;gap:6px;"><button type="button" class="btn btn-outline" style="padding:3px 9px;font-size:12px;" onclick="toggleAllBrandEventGroups(\'' + escHtml(bid) + '\', true)">全部展開</button>';
+            html += '<button type="button" class="btn btn-outline" style="padding:3px 9px;font-size:12px;" onclick="toggleAllBrandEventGroups(\'' + escHtml(bid) + '\', false)">全部收合</button></div></div>';
+
+            for (var gi = 0; gi < evGroups.length; gi++) {
+              var grp = evGroups[gi];
+              var gOpen = !!expandedEventGroups[bid + '|' + grp.key];
+              var scoreText = (grp.totalEff > 0 ? ('+' + grp.totalEff) : String(grp.totalEff)) + ' 分' + (grp.hasCapped ? '（含年上限）' : '');
+              var scoreCls = grp.totalEff > 0 ? 'ev-score-pos' : (grp.totalEff < 0 ? 'ev-score-neg' : 'ev-score-zero');
+              html += '<div class="ev-group"><button type="button" class="ev-group-head" onclick="toggleEventGroup(\'' + escHtml(bid) + '\', \'' + escHtml(grp.key) + '\')">';
+              html += '<span>' + (gOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + '</span>';
+              html += '<span class="weight-group-meta"><span>' + escHtml(grp.items.length) + ' 則</span><span class="ev-score-pill ' + scoreCls + '">' + escHtml(scoreText) + '</span></span></button>';
+              if (gOpen) {
+                html += '<div class="ev-group-body">';
+                var shownCapYears = {};
+                for (var ei = 0; ei < grp.items.length; ei++) {
+                  var det = grp.items[ei];
+                  var ev = det.ev;
+                  var signRaw = det.rawDelta >= 0 ? ('+' + det.rawDelta) : String(det.rawDelta);
+                  var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
+                  var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
+                  var priorBadge = det.isPriorOwner ? ' <span class="badge badge-gray">[前經營團隊紀錄]</span>' : '';
+                  var capNote = '';
+                  if (det.yearPositiveCapped && !shownCapYears[det.yearKey]) {
+                    shownCapYears[det.yearKey] = true;
+                    capNote = ' <span style="color:#b45309;font-size:12px;">（該年正面加分已達 +' + ANNUAL_POSITIVE_CAP_PUB + ' 上限，原計 +' + escHtml(det.yearPositiveRawTotal) + '）</span>';
+                  }
+                  var url = safeUrl(ev.Source_URL);
+                  var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
+                  html += '<div class="event-item">';
+                  html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
+                  html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
+                  html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
+                  html += '</div>';
+                }
+                html += '</div>';
               }
-              var url = safeUrl(ev.Source_URL);
-              var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
-              html += '<div class="event-item">';
-              html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
-              html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
-              html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
               html += '</div>';
             }
           }
