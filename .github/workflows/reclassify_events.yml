@@ -1,0 +1,206 @@
+name: Reclassify Historical Events (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: '執行動作（dry-run：只產出預覽表不改試算表 / apply：套用預覽表並重算全部分數）'
+        type: choice
+        required: true
+        default: 'dry-run'
+        options:
+          - dry-run
+          - apply
+      batch_size:
+        description: '每批送審事件筆數（建議 10~15，預設 12）'
+        type: string
+        required: false
+        default: '12'
+      max_batches:
+        description: '最多送審批數（0 表示全部；可填 1 先試跑前 12 筆）'
+        type: string
+        required: false
+        default: '0'
+      tier_mode:
+        description: '額度模式（inherit：沿用 Variable TIER_MODE，未設則為 FREE）'
+        type: choice
+        required: false
+        default: 'inherit'
+        options:
+          - inherit
+          - AUTO
+          - PRO
+          - FREE
+      dry_run_id:
+        description: '【僅 apply 時選填】貼上先前 dry-run 的 Run ID 以直接套用其預覽表；留空則改讀 Repo 內手動上傳之 data/reclassify_preview.csv'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  reclassify:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Validate inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MAX_BATCHES: ${{ inputs.max_batches }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+        run: |
+          if [ "$ACTION" != "dry-run" ] && [ "$ACTION" != "apply" ]; then
+            echo "Invalid action: $ACTION" >&2
+            exit 1
+          fi
+          if ! [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]] || [ "$BATCH_SIZE" -lt 1 ] || [ "$BATCH_SIZE" -gt 20 ]; then
+            echo "batch_size 必須為 1~20 的整數，收到: $BATCH_SIZE" >&2
+            exit 1
+          fi
+          if ! [[ "$MAX_BATCHES" =~ ^[0-9]+$ ]]; then
+            echo "max_batches 必須為非負整數，收到: $MAX_BATCHES" >&2
+            exit 1
+          fi
+          if [ -n "$DRY_RUN_ID" ] && ! [[ "$DRY_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "dry_run_id 僅允許純數字 Run ID，收到: $DRY_RUN_ID" >&2
+            exit 1
+          fi
+
+      - name: Run Dry-Run Preview
+        if: ${{ inputs.action == 'dry-run' }}
+        env:
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MAX_BATCHES: ${{ inputs.max_batches }}
+          TIER_MODE: ${{ inputs.tier_mode != 'inherit' && inputs.tier_mode || vars.TIER_MODE || 'FREE' }}
+          TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: python -u src/reclassify_events.py --dry-run --batch-size "$BATCH_SIZE" --max-batches "$MAX_BATCHES"
+
+      - name: Write Dry-Run Job Summary
+        if: ${{ inputs.action == 'dry-run' }}
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          python -u - <<'PY'
+          import csv, os
+          from pathlib import Path
+
+          csv_path = Path("data/reclassify_preview.csv")
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          run_id = os.environ.get("RUN_ID", "")
+
+          if not csv_path.exists():
+              summary_path.write_text("### 查無預覽資料（Events 可能為空）\n", encoding="utf-8")
+              raise SystemExit(0)
+
+          with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+              rows = list(csv.DictReader(f))
+
+          updates = [r for r in rows if r.get("Suggested_Action") == "UPDATE"]
+          drops = [r for r in rows if r.get("Suggested_Action") == "SUGGEST_DROP"]
+          keeps = [r for r in rows if r.get("Suggested_Action") == "KEEP"]
+
+          def esc(s):
+              return str(s or "").replace("|", "｜").replace("\r", " ").replace("\n", " ").strip()
+
+          lines = [
+              "## 🔍 歷史事件重分類預覽結果（Dry-Run，未修改試算表）",
+              "",
+              f"- **本輪 Run ID**：`{run_id}`（若對結果滿意，點 Run workflow 選 `apply` 並貼上此 Run ID 即可一鍵套用）",
+              f"- **統計**：共 **{len(rows)}** 筆｜`UPDATE`: **{len(updates)}**｜`SUGGEST_DROP`: **{len(drops)}**｜`KEEP`: **{len(keeps)}**",
+              "- 完整可編輯 Excel 檔請於下方 **Artifacts → `reclassify-preview`** 下載。",
+              "",
+          ]
+
+          if updates:
+              lines.append(f"### ✏️ 預計更新清單（UPDATE：{len(updates)} 筆）")
+              lines.append("| 品牌 | 年份 | 事件摘要 | 舊分類 → 新分類 | 舊分 → 新分 | 說明 |")
+              lines.append("|---|---|---|---|---|---|")
+              for r in updates:
+                  lines.append(
+                      f"| {esc(r['Brand_Name'])} | {esc(r['Event_Year'])} | {esc(r['What_Happened'][:36])} | "
+                      f"`{esc(r['Old_Category'])}` → **`{esc(r['New_Category'])}`** | "
+                      f"{esc(r['Old_Score_Delta'])} → **{esc(r['New_Score_Delta'])}** | {esc(r['Reason'])} |"
+                  )
+              lines.append("")
+
+          if drops:
+              lines.append(f"### 🗑️ 建議人工覆核清單（SUGGEST_DROP：{len(drops)} 筆，套用時預設不會自動刪除）")
+              lines.append("| 品牌 | 年份 | 現有分類 | 事件摘要 | 建議理由 |")
+              lines.append("|---|---|---|---|---|")
+              for r in drops:
+                  lines.append(
+                      f"| {esc(r['Brand_Name'])} | {esc(r['Event_Year'])} | `{esc(r['Old_Category'])}` | "
+                      f"{esc(r['What_Happened'][:40])} | {esc(r['Reason'])} |"
+                  )
+              lines.append("")
+
+          summary_path.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload Dry-Run Preview Artifact
+        if: ${{ inputs.action == 'dry-run' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: reclassify-preview
+          path: data/reclassify_preview.csv
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Download Preview CSV from Dry-Run Artifact
+        if: ${{ inputs.action == 'apply' && inputs.dry_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+        run: |
+          mkdir -p data
+          gh run download "$DRY_RUN_ID" -n reclassify-preview -D data
+          ls -la data/reclassify_preview.csv
+
+      - name: Run Apply and Recalculate
+        if: ${{ inputs.action == 'apply' }}
+        env:
+          TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: |
+          if [ ! -f data/reclassify_preview.csv ]; then
+            echo "找不到 data/reclassify_preview.csv！請在 dry_run_id 填入先前的 Run ID，或先上傳確認後的 CSV 至 data/reclassify_preview.csv。" >&2
+            exit 1
+          fi
+          python -u src/reclassify_events.py --apply
+
+      - name: Upload Pre-Apply Events Backup Artifact
+        if: ${{ inputs.action == 'apply' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: reclassify-backup
+          path: data/events_before_reclassify.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Commit Updated JSON Backups
+        if: ${{ inputs.action == 'apply' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/brands_backup.json data/events_backup.json || true
+          git rm --ignore-unmatch data/reclassify_preview.csv || true
+          git diff --staged --quiet || git commit -m "chore: apply event reclassification and update JSON backup"
+          git push
