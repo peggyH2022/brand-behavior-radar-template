@@ -29,6 +29,7 @@ class GeminiClient:
         self.quota_degraded = False
         self.models_pool = self._discover_flash_models()
         self.permanent_failed = set()
+        self.timeout_counts: Dict[str, int] = {}
 
     def _headers(self) -> Dict[str, str]:
         return {"x-goog-api-key": self.api_key}
@@ -118,8 +119,19 @@ class GeminiClient:
                     body = resp.json()
                     text = body["candidates"][0]["content"]["parts"][0]["text"]
                     self.consecutive_429 = 0
+                    self.timeout_counts[model] = 0
                     return json.loads(text)
-                except (requests.Timeout, requests.ConnectionError, KeyError, json.JSONDecodeError) as exc:
+                except requests.Timeout as exc:
+                    self.timeout_counts[model] = self.timeout_counts.get(model, 0) + 1
+                    print(f"[GeminiClient] 模型 {model} 請求逾時 (timeout={self.timeout}s，累計 {self.timeout_counts[model]} 次)，切換下一個...")
+                    if self.timeout_counts[model] >= 2 and model in self.models_pool:
+                        self.models_pool.remove(model)
+                        self.models_pool.append(model)
+                        self.timeout_counts[model] = 0
+                        print(f"[GeminiClient] 模型 {model} 連續超時 2 次，自動移至備援佇列尾端。")
+                    last_err = str(exc)
+                    continue
+                except (requests.ConnectionError, KeyError, json.JSONDecodeError) as exc:
                     print(f"[GeminiClient] 模型 {model} 暫時異常 ({exc})，切換下一個...")
                     last_err = str(exc)
                     continue

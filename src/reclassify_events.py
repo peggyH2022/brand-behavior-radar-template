@@ -233,6 +233,14 @@ def _normalize_ai_decision(old_ev: Dict[str, Any], decision: Optional[Dict[str, 
     return base_row
 
 
+def _write_preview_csv(preview_csv: Path, preview_rows: List[Dict[str, Any]]) -> None:
+    preview_csv.parent.mkdir(parents=True, exist_ok=True)
+    with preview_csv.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=PREVIEW_CSV_HEADERS)
+        writer.writeheader()
+        writer.writerows(preview_rows)
+
+
 def run_dry_run(
     sheets: SheetsClient,
     gemini: GeminiClient,
@@ -291,11 +299,8 @@ def run_dry_run(
             counts["total"] += 1
             counts[row["Suggested_Action"]] = counts.get(row["Suggested_Action"], 0) + 1
 
-    preview_csv.parent.mkdir(parents=True, exist_ok=True)
-    with preview_csv.open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=PREVIEW_CSV_HEADERS)
-        writer.writeheader()
-        writer.writerows(preview_rows)
+        # 每批即時存檔（Checkpoint），避免長任務中途逾時前功盡棄
+        _write_preview_csv(preview_csv, preview_rows)
 
     print(
         f"[Reclassify][DRY-RUN] ✅ 已輸出預覽對照表：{preview_csv}\n"
@@ -477,7 +482,7 @@ def main() -> None:
         )
     else:
         tier = TierController()
-        gemini = GeminiClient(rate_limit_backoff=tier.profile.rate_limit_backoff_sec)
+        gemini = GeminiClient(timeout=60, rate_limit_backoff=tier.profile.rate_limit_backoff_sec)
         run_dry_run(
             sheets=sheets,
             gemini=gemini,

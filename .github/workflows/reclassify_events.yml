@@ -43,7 +43,7 @@ permissions:
 
 jobs:
   reclassify:
-    timeout-minutes: 15
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,7 +93,7 @@ jobs:
         run: python -u src/reclassify_events.py --dry-run --batch-size "$BATCH_SIZE" --max-batches "$MAX_BATCHES"
 
       - name: Write Dry-Run Job Summary
-        if: ${{ inputs.action == 'dry-run' }}
+        if: ${{ always() && inputs.action == 'dry-run' }}
         env:
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -155,7 +155,7 @@ jobs:
           PY
 
       - name: Upload Dry-Run Preview Artifact
-        if: ${{ inputs.action == 'dry-run' }}
+        if: ${{ always() && inputs.action == 'dry-run' }}
         uses: actions/upload-artifact@v4
         with:
           name: reclassify-preview
