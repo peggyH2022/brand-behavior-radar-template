@@ -1,14 +1,18 @@
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
 from typing import Any, Dict, List, Optional, Set
 from gemini_client import GeminiClient
 
+TZ_TAIPEI = timezone(timedelta(hours=8))
+UNLISTED_COOLDOWN_DAYS = 14
+
 SCORING_RULES_PROMPT = """
 請根據以下「品牌價值評分卡」規則，從提供的新聞清單中篩選出真正值得計分的企業或創始人重大行為事件：
 
 【核心原則與排除條件（不符合一律跳過）】
-1. 消費者沒有反制手段的領域權重最高；勞資爭議權重較低；陳年舊聞維持 1.0 倍全額計分（不打折）。
+1. 消費者沒有反制手段的領域權重最高；勞資爭議權重較低；陳年舊聞仍須如實收錄（後續系統會依普世時間衰減與累犯不打折規則自動計分）。
 2. 每則事件必須來自下方「真實新聞清單」，嚴禁捏造年份或 URL。
 3. 嚴格防重複：同一品牌在同一年份爆發的「同一場事件」（包含首次揭露、後續記者會、道歉聲明、調查進度更新等不同日期或不同媒體報導），必須合併或跳過，只算一次！
 4. 嚴格區分「發生了什麼事」與「後續處理態度」：若僅口頭道歉卻一犯再犯，視為無實質悔改。
@@ -249,18 +253,41 @@ def _brands_match(key_a: str, key_b: str) -> bool:
     return len(shorter) >= 2 and shorter in longer
 
 
-def _is_duplicate_unlisted_alert(candidate: Dict[str, Any], seen_records: List[Dict[str, Any]]) -> bool:
+def _parse_recorded_date(value: Any) -> Optional[datetime]:
+    s = str(value or "").strip()
+    if not s:
+        return None
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})", s)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=TZ_TAIPEI)
+    except ValueError:
+        return None
+
+
+def _is_duplicate_unlisted_alert(
+    candidate: Dict[str, Any],
+    seen_records: List[Dict[str, Any]],
+    now_dt: Optional[datetime] = None,
+    cooldown_days: int = UNLISTED_COOLDOWN_DAYS,
+) -> bool:
     cand_brand = _normalize_brand_key(candidate.get("brand_name", ""))
     cand_year = str(candidate.get("event_year", "")).strip()
     cand_desc = str(candidate.get("what_happened", "")).strip()
     cand_tokens = _extract_alert_tokens(cand_desc)
     cand_domain_hits = {kw for kw in _ALERT_DOMAIN_KEYWORDS if kw in cand_desc}
+    ref_dt = now_dt or datetime.now(TZ_TAIPEI)
 
     for rec in seen_records:
+        if not _brands_match(cand_brand, rec["brand_key"]):
+            continue
+        # 同品牌 14 天冷卻期：同一波頭條不同媒體改寫一律去重
+        rec_dt = rec.get("recorded_dt")
+        if rec_dt is not None and abs((ref_dt - rec_dt).days) <= cooldown_days:
+            return True
         rec_year = str(rec.get("event_year", "")).strip()
         if cand_year and rec_year and cand_year != rec_year:
-            continue
-        if not _brands_match(cand_brand, rec["brand_key"]):
             continue
         overlap = cand_tokens & rec["tokens"]
         domain_overlap = cand_domain_hits & rec["domain_hits"]
@@ -279,6 +306,7 @@ def analyze_unlisted_alerts(
     if not news_items:
         return []
 
+    now_dt = datetime.now(TZ_TAIPEI)
     existing_alerts = existing_alerts or []
     seen_urls = {
         str(a.get("Source_URL") or a.get("source_url") or "").strip()
@@ -294,6 +322,7 @@ def analyze_unlisted_alerts(
             {
                 "brand_key": _normalize_brand_key(b_name),
                 "event_year": e_year,
+                "recorded_dt": _parse_recorded_date(a.get("Recorded_At") or a.get("recorded_at")),
                 "tokens": _extract_alert_tokens(desc),
                 "domain_hits": {kw for kw in _ALERT_DOMAIN_KEYWORDS if kw in desc},
             }
@@ -331,6 +360,7 @@ def analyze_unlisted_alerts(
 {existing_json}
 
 請從新聞清單中，挑出「不在上述監督名單內」且「未曾通報過」的重大食安、個資外洩或嚴重企業道德醜聞事件（最多 3 件，若無則回傳空陣列）。
+【嚴格防重複規則】若新聞清單中有多篇不同媒體報導同一家企業的同一事件，最多只能挑 1 篇最具代表性的，嚴禁同一品牌重複輸出多筆！
 新聞清單：
 {news_json}
 
@@ -355,8 +385,8 @@ def analyze_unlisted_alerts(
         url = str(a.get("source_url", "")).strip()
         if url not in valid_links or url in seen_urls:
             continue
-        if _is_duplicate_unlisted_alert(a, seen_records):
-            print(f"[Unlisted] 略過重複警報指紋: {a.get('brand_name')} ({a.get('event_year')})")
+        if _is_duplicate_unlisted_alert(a, seen_records, now_dt=now_dt):
+            print(f"[Unlisted] 略過重複警報（14天冷卻期或指紋重複）: {a.get('brand_name')} ({a.get('event_year')})")
             continue
         seen_urls.add(url)
         desc = str(a.get("what_happened", "")).strip()
@@ -364,6 +394,7 @@ def analyze_unlisted_alerts(
             {
                 "brand_key": _normalize_brand_key(a.get("brand_name", "")),
                 "event_year": str(a.get("event_year", "")).strip(),
+                "recorded_dt": now_dt,
                 "tokens": _extract_alert_tokens(desc),
                 "domain_hits": {kw for kw in _ALERT_DOMAIN_KEYWORDS if kw in desc},
             }

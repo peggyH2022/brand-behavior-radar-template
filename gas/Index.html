@@ -69,9 +69,88 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
+      transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
     }
-    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-card.clickable {
+      cursor: pointer;
+    }
+    .stat-card.clickable:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+      border-color: var(--primary);
+    }
+    .stat-card.active-stat {
+      border: 2px solid var(--primary);
+      background: #eff6ff;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
     .stat-val { font-size: 22px; font-weight: 700; margin-top: 2px; }
+    .chip-wall-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .chip-legend {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .legend-dot {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+    .chip-wall {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .brand-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1.5px solid var(--border);
+      transition: transform 0.1s, box-shadow 0.12s;
+    }
+    .brand-chip:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+    }
+    .brand-chip.selected {
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+    }
+    .chip-black { background: #111827; color: #ffffff; border-color: #111827; }
+    .chip-probation { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+    .chip-green { background: #dcfce7; color: #166534; border-color: #86efac; }
+    .chip-white { background: #ffffff; color: #1e293b; border-color: #cbd5e1; }
+    .chip-red { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    .chip-alert { background: #fff7ed; color: #9a3412; border-color: #fdba74; }
+    .chip-alert-hot { background: #fee2e2; color: #991b1b; border-color: #f87171; }
+    .chip-score {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.08);
+    }
+    .chip-black .chip-score {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+    .btn-danger { background: #111827; color: #ffffff; }
     .tabs {
       display: flex;
       flex-wrap: wrap;
@@ -224,7 +303,27 @@
       font-weight: 600;
       margin-bottom: 4px;
     }
-    .form-field input, .form-field select { width: 100%; }
+    .form-field input, .form-field select, .form-field textarea { width: 100%; }
+    .form-field textarea {
+      padding: 10px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      min-height: 180px;
+      resize: vertical;
+    }
+    .preview-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: #fff;
+      font-size: 13px;
+    }
+    .preview-item.dup { background: #f8fafc; opacity: 0.78; }
+    .preview-item.invalid { background: var(--danger-bg); border-color: #fecaca; }
+    .preview-item.warn-year { border-left: 4px solid var(--warn); background: #fffdf5; }
     .toast {
       margin-bottom: 12px;
       display: none;
@@ -255,38 +354,52 @@
       <button class="tab-btn active" data-tab="radar" onclick="switchTab('radar')">品牌雷達</button>
       <button class="tab-btn" data-tab="weights" onclick="switchTab('weights')">權重滑桿</button>
       <button class="tab-btn" data-tab="add" onclick="switchTab('add')">＋ 新增監督品牌</button>
+      <button class="tab-btn" data-tab="import" onclick="switchTab('import')">📥 匯入 Deep Research</button>
       <button class="tab-btn" data-tab="unlisted" onclick="switchTab('unlisted')">名單外警報</button>
     </div>
 
     <div id="panel-radar" class="panel active">
       <div id="modeBanner"></div>
-      <div class="filters">
-        <input type="text" id="searchInput" placeholder="搜尋品牌、母集團、關聯子公司或事件關鍵字..." oninput="renderRadar()">
-        <select id="categoryFilter" onchange="renderRadar()">
-          <option value="">全部產業分類</option>
-        </select>
-        <select id="groupFilter" onchange="renderRadar()">
-          <option value="all">全部狀態</option>
-          <option value="blacklisted">🚫 黑名單</option>
-          <option value="low">⚠️ 低分警戒（&lt; 55）</option>
-          <option value="bright">✨ 超亮名單（含集團連坐過濾）</option>
-          <option value="pending">🛠️ 待回補</option>
-        </select>
-        <select id="sortFilter" onchange="renderRadar()">
-          <option value="score_asc">分數由低到高</option>
-          <option value="score_desc">分數由高到低</option>
-          <option value="events_desc">累計事件數由多到少</option>
-        </select>
-      </div>
-      <div id="brandList"></div>
+      <div id="chipWallContainer" class="card-box"></div>
+      <div id="selectedBrandDetail"></div>
+      <details id="fullListDetails" style="margin-top:12px;">
+        <summary style="cursor:pointer;font-size:14px;font-weight:700;color:var(--muted);padding:8px 4px;">🔎 展開進階搜尋、篩選與完整卡片列表</summary>
+        <div class="filters" style="margin-top:8px;">
+          <input type="text" id="searchInput" placeholder="搜尋品牌、母集團、關聯子公司或事件關鍵字..." oninput="renderRadar()">
+          <select id="categoryFilter" onchange="renderRadar()">
+            <option value="">全部產業分類</option>
+          </select>
+          <select id="groupFilter" onchange="renderRadar()">
+            <option value="all">全部狀態</option>
+            <option value="blacklisted">🚫 黑名單</option>
+            <option value="probation">🟡 留校察看（PROBATION）</option>
+            <option value="low">⚠️ 低分警戒（&lt; 40）</option>
+            <option value="bright">✨ 超亮名單（含集團連坐過濾）</option>
+            <option value="pending">🛠️ 待回補</option>
+          </select>
+          <select id="sortFilter" onchange="renderRadar()">
+            <option value="score_desc">分數由高到低</option>
+            <option value="score_asc">分數由低到高</option>
+            <option value="events_desc">累計事件數由多到少</option>
+          </select>
+        </div>
+        <div id="brandList"></div>
+      </details>
     </div>
 
     <div id="panel-weights" class="panel">
       <div class="card-box">
-        <h3 style="margin-top:0;">⚖️ 個人化類別權重滑桿</h3>
+        <h3 style="margin-top:0;">⚖️ 我的價值觀與時間衰減設定</h3>
         <p style="font-size:13px;color:var(--muted);margin-top:-6px;">
-          拖動滑桿可先即時預覽分數變化；確認後點擊「儲存並重算」會直接寫回 Google 試算表 <code>Weights</code> 並重算所有 <code>Brands</code> 總分。
+          切換時間衰減或拖動滑桿可即時預覽分數與紅線／留校察看變化；確認後點擊「儲存並重算試算表」即會寫回 Google 試算表並重算所有 <code>Brands</code>。
         </p>
+        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">⏳ 時間衰減（原諒機制）</div>
+          <select id="decayModeSelect" onchange="onDecayModeChange(this.value)" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;">
+            <option value="STANDARD">普世衰減（0-3年 1.0x / 4-7年 0.6x / 7年以上 0.3x，負面累犯不打折，支援留校察看）</option>
+            <option value="STRICT">嚴格記帳（所有舊聞永久 1.0x，不啟用原諒降為留校察看）</option>
+          </select>
+        </div>
         <div id="weightsList"></div>
         <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
           <button class="btn btn-primary" id="saveWeightsBtn" onclick="saveWeights()">儲存並重算試算表</button>
@@ -346,11 +459,42 @@
       </div>
     </div>
 
+    <div id="panel-import" class="panel">
+      <div class="card-box">
+        <h3 style="margin-top:0;">📥 匯入 Gemini Deep Research 十年體檢紀錄（支援一次多品牌）</h3>
+        <p style="font-size:13px;color:var(--muted);margin-top:-6px;">
+          一次做 1～5 個品牌都可以直接整段貼上！支援 <code>{"brands":[...]}</code>、多品牌陣列、多段連續 JSON 區塊或單品牌格式，系統會自動依 <code>brand_name</code> 對應各品牌並逐一去重；無法自動對應者可直接在預覽列下拉指定。
+        </p>
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="form-field">
+            <label for="importBrandSelect">目標品牌模式</label>
+            <select id="importBrandSelect" onchange="clearImportPreview()"></select>
+          </div>
+        </div>
+        <div class="form-field" style="margin-bottom:12px;">
+          <label for="importJsonInput">貼上 Deep Research 輸出的 JSON（可含多品牌或多段程式碼區塊）*</label>
+          <textarea id="importJsonInput" placeholder='支援 {"brands": [{"brand_name": "A", "events": [...]}, ...]}、[{"brand_name": "A", "events": [...]}] 或多段 JSON 連續貼上...'></textarea>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" onclick="parseAndPreviewImport()">🔍 解析預覽與去重檢查</button>
+          <button type="button" class="btn btn-outline" onclick="resetImportForm()">清除內容</button>
+        </div>
+      </div>
+      <div id="importPreviewArea"></div>
+    </div>
+
     <div id="panel-unlisted" class="panel">
       <div class="card-box">
-        <h3 style="margin-top:0;">⚠️ 名單外重大突發警報（Unlisted_Alerts）</h3>
-        <div id="unlistedList"></div>
+        <div class="chip-wall-header">
+          <div>
+            <h3 style="margin:0;">⚠️ 名單外重大突發警報（依通報數由多至少排序）</h3>
+            <p style="font-size:13px;color:var(--muted);margin:4px 0 0;">點擊任一品牌標籤查看詳細通報紀錄，並可選擇「納入監督」或「直接設為黑名單」。</p>
+          </div>
+          <button type="button" class="btn btn-outline" id="dedupeUnlistedBtn" onclick="runDedupeUnlisted()">🧹 一鍵清理重複通報</button>
+        </div>
+        <div id="unlistedChips"></div>
       </div>
+      <div id="unlistedDetail"></div>
     </div>
   </div>
 
@@ -358,6 +502,45 @@
     var rawData = null;
     var previewWeights = {};
     var expandedBrands = {};
+    var parsedImportCandidates = [];
+    var activeStatView = 'all';
+    var selectedChipBrandId = '';
+    var selectedUnlistedKey = '';
+    var activeUnlistedGroup = null;
+    var previewDecayMode = 'STANDARD';
+
+    var NEGATIVE_CATEGORIES_UI = {
+      '食安-明知故意': true,
+      '食安-監督不周': true,
+      '食安健康': true,
+      '隱私詐欺': true,
+      '環境破壞': true,
+      '領導人道德': true,
+      '危機處理負面': true,
+      '勞資': true
+    };
+    var MAJOR_NEGATIVE_CATEGORIES_UI = {
+      '食安-明知故意': true,
+      '食安-監督不周': true,
+      '食安健康': true,
+      '隱私詐欺': true,
+      '環境破壞': true,
+      '領導人道德': true
+    };
+
+    var VALID_IMPORT_CATEGORIES = {
+      '食安-明知故意': true,
+      '食安-監督不周': true,
+      '隱私詐欺': true,
+      '環境破壞': true,
+      '領導人道德': true,
+      '危機處理負面': true,
+      '勞資': true,
+      '對客戶好': true,
+      '危機處理正面': true,
+      '自願環保': true,
+      '公益回饋': true
+    };
 
     function escHtml(str) {
       return String(str === null || str === undefined ? '' : str)
@@ -413,10 +596,48 @@
       return '';
     }
 
+    function _parseEvYearUi(val) {
+      var m = String(val || '').match(/(19\d{2}|20\d{2}|2100)/);
+      if (!m) {
+        return null;
+      }
+      var y = parseInt(m[1], 10);
+      return (y >= 1900 && y <= 2100) ? y : null;
+    }
+
+    function _computeEvAgeUi(evYear, currentYear) {
+      var parsed = _parseEvYearUi(evYear);
+      if (parsed === null) {
+        return 0;
+      }
+      var diff = currentYear - parsed;
+      return diff > 0 ? diff : 0;
+    }
+
+    function _computeEvDecayUi(evYear, cat, rawDelta, recentNegCats, currentYear, mode) {
+      if (mode === 'STRICT') {
+        return { factor: 1.0, isRecidivist: false };
+      }
+      var age = _computeEvAgeUi(evYear, currentYear);
+      var base = age <= 3 ? 1.0 : (age <= 7 ? 0.6 : 0.3);
+      var isNeg = !!NEGATIVE_CATEGORIES_UI[cat] || rawDelta < 0;
+      if (isNeg && age > 3 && recentNegCats[cat]) {
+        return { factor: 1.0, isRecidivist: true };
+      }
+      return { factor: base, isRecidivist: false };
+    }
+
+    function onDecayModeChange(val) {
+      previewDecayMode = val === 'STRICT' ? 'STRICT' : 'STANDARD';
+      renderRadar();
+    }
+
     function computeEffectiveState() {
       var brands = rawData ? rawData.brands : [];
       var events = rawData ? rawData.events : [];
       var limits = rawData ? rawData.limits : { intentional: 2, supplier: 5, baseScore: 60 };
+      var currentYear = (rawData && rawData.currentYear) ? rawData.currentYear : (new Date().getFullYear());
+      var mode = previewDecayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
 
       var eventsByBrand = {};
       for (var e = 0; e < events.length; e++) {
@@ -438,9 +659,27 @@
         var b = brands[i];
         var bId = String(b.Brand_ID || '').trim();
         var bEvs = eventsByBrand[bId] || [];
+
+        var recentNegCats = {};
+        for (var r1 = 0; r1 < bEvs.length; r1++) {
+          var c1 = String(bEvs[r1].Category || '').trim();
+          var d1 = parseFloat(bEvs[r1].Score_Delta);
+          if (isNaN(d1)) {
+            d1 = 0;
+          }
+          var age1 = _computeEvAgeUi(bEvs[r1].Event_Year, currentYear);
+          if ((NEGATIVE_CATEGORIES_UI[c1] || d1 < 0) && age1 <= 3 && c1) {
+            recentNegCats[c1] = true;
+          }
+        }
+
         var score = limits.baseScore;
-        var fsInt = 0;
-        var fsSup = 0;
+        var fsIntAll = 0;
+        var fsSupAll = 0;
+        var fsSupRecent5 = 0;
+        var hasRecent5MajorNeg = false;
+        var hasAnyMajorNeg = false;
+        var evDetails = [];
 
         for (var k = 0; k < bEvs.length; k++) {
           var cat = String(bEvs[k].Category || '').trim();
@@ -448,29 +687,99 @@
           if (isNaN(rawDelta)) {
             rawDelta = 0;
           }
+          var age = _computeEvAgeUi(bEvs[k].Event_Year, currentYear);
           var mult = previewWeights[cat] !== undefined ? previewWeights[cat] : 1.0;
-          score += rawDelta * mult;
+          var decayInfo = _computeEvDecayUi(bEvs[k].Event_Year, cat, rawDelta, recentNegCats, currentYear, mode);
+          var eff = Math.round(rawDelta * mult * decayInfo.factor * 10) / 10;
+          score += eff;
+
           var ft = normalizeFsType(cat, bEvs[k].Is_Food_Safety);
           if (ft === 'intentional') {
-            fsInt += 1;
+            fsIntAll += 1;
           } else if (ft === 'supplier') {
-            fsSup += 1;
+            fsSupAll += 1;
+            if (age <= 5) {
+              fsSupRecent5 += 1;
+            }
           }
+          if (MAJOR_NEGATIVE_CATEGORIES_UI[cat]) {
+            hasAnyMajorNeg = true;
+            if (age <= 5) {
+              hasRecent5MajorNeg = true;
+            }
+          }
+
+          evDetails.push({
+            ev: bEvs[k],
+            cat: cat,
+            rawDelta: rawDelta,
+            mult: mult,
+            decay: decayInfo.factor,
+            isRecidivist: decayInfo.isRecidivist,
+            eff: eff
+          });
         }
 
         var finalScore = Math.round(score);
-        var redFlag = String(b.Red_Flag_Status || 'NORMAL').trim() || 'NORMAL';
-        var redReason = String(b.Red_Flag_Reason || '').trim();
-        var reasons = [];
-        if (fsInt >= limits.intentional) {
-          reasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + limits.intentional + ' 次紅線）');
-        }
-        if (fsSup >= limits.supplier) {
-          reasons.push('食安監督不周累計 ' + fsSup + ' 次（達 ' + limits.supplier + ' 次紅線）');
-        }
-        if (reasons.length > 0) {
-          redFlag = 'BLACKLISTED';
-          redReason = reasons.join('；');
+        var existingFlag = String(b.Red_Flag_Status || 'NORMAL').trim().toUpperCase() || 'NORMAL';
+        var existingReason = String(b.Red_Flag_Reason || '').trim();
+        var redFlag = 'NORMAL';
+        var redReason = '';
+
+        if (mode === 'STRICT') {
+          var sReasons = [];
+          if (fsIntAll >= limits.intentional) {
+            sReasons.push('食安明知故意累計 ' + fsIntAll + ' 次（達 ' + limits.intentional + ' 次紅線）');
+          }
+          if (fsSupAll >= limits.supplier) {
+            sReasons.push('食安監督不周累計 ' + fsSupAll + ' 次（達 ' + limits.supplier + ' 次紅線）');
+          }
+          if (sReasons.length > 0) {
+            redFlag = 'BLACKLISTED';
+            redReason = sReasons.join('；');
+          } else if (existingFlag === 'BLACKLISTED') {
+            redFlag = 'BLACKLISTED';
+            redReason = existingReason;
+          } else if (existingFlag === 'PROBATION' && existingReason) {
+            redFlag = 'BLACKLISTED';
+            redReason = existingReason.replace(/^留校察看：/, '').trim();
+          }
+        } else {
+          var activeReasons = [];
+          var histReasons = [];
+          if (fsIntAll >= limits.intentional) {
+            if (hasRecent5MajorNeg) {
+              activeReasons.push('食安明知故意累計 ' + fsIntAll + ' 次（達 ' + limits.intentional + ' 次紅線）');
+            } else {
+              histReasons.push('食安明知故意歷史累計 ' + fsIntAll + ' 次');
+            }
+          }
+          if (fsSupRecent5 >= limits.supplier) {
+            activeReasons.push('近 5 年食安監督不周累計 ' + fsSupRecent5 + ' 次（達 ' + limits.supplier + ' 次紅線）');
+          } else if (fsSupAll >= limits.supplier) {
+            histReasons.push('食安監督不周歷史累計 ' + fsSupAll + ' 次（近 5 年僅 ' + fsSupRecent5 + ' 次）');
+          }
+
+          var manualTeamChange = existingReason.indexOf('換團隊') !== -1;
+          if (activeReasons.length > 0) {
+            redFlag = 'BLACKLISTED';
+            redReason = activeReasons.join('；');
+          } else if ((existingFlag === 'PROBATION' || manualTeamChange) && !hasRecent5MajorNeg) {
+            redFlag = 'PROBATION';
+            redReason = existingReason || '留校察看：近 5 年無重大負面紀錄，持續觀察';
+          } else if (histReasons.length > 0) {
+            redFlag = 'PROBATION';
+            redReason = '留校察看：' + histReasons.join('；') + '，但近 5 年無達標重大紅線紀錄，持續觀察';
+          } else if (existingFlag === 'BLACKLISTED') {
+            if (hasAnyMajorNeg && !hasRecent5MajorNeg) {
+              redFlag = 'PROBATION';
+              var cleanOld = existingReason.replace(/^留校察看：/, '').trim();
+              redReason = cleanOld ? ('留校察看（曾觸發紅線，近 5 年無重大負面）：' + cleanOld) : '留校察看：近 5 年無重大負面紀錄，持續觀察';
+            } else {
+              redFlag = 'BLACKLISTED';
+              redReason = existingReason;
+            }
+          }
         }
 
         var g = String(b.Parent_Group || '').trim();
@@ -486,8 +795,9 @@
         enriched.push({
           raw: b,
           events: bEvs,
+          evDetails: evDetails,
           score: finalScore,
-          fsCount: fsInt + fsSup,
+          fsCount: fsIntAll + fsSupAll,
           redFlag: redFlag,
           redReason: redReason,
           parentGroup: g
@@ -529,28 +839,251 @@
       var brightCount = 0;
       for (var i = 0; i < state.items.length; i++) {
         var it = state.items[i];
-        if (it.raw.Status === 'PENDING_BACKFILL') {
-          continue;
-        }
         if (it.redFlag === 'BLACKLISTED') {
           blCount += 1;
-        } else if (!state.blacklistedGroups[it.parentGroup] && it.score > 60) {
+        } else if (it.redFlag !== 'PROBATION' && it.raw.Status !== 'PENDING_BACKFILL' && !state.blacklistedGroups[it.parentGroup] && it.score > 60) {
           brightCount += 1;
         }
       }
+      var unlistedGroups = _groupUnlistedAlerts();
       var cards = [
-        { label: '監督品牌總數', val: total },
-        { label: '待回補歷史', val: pending },
-        { label: '累計事件紀錄', val: rawData.events.length },
-        { label: '黑名單品牌', val: blCount },
-        { label: '超亮候選（>60且無連坐）', val: brightCount },
-        { label: '名單外警報', val: rawData.unlisted.length }
+        { key: 'all', label: '監督品牌總數', val: total, clickable: true },
+        { key: 'blacklisted', label: '黑名單品牌', val: blCount, clickable: true },
+        { key: 'bright', label: '超亮候選（無連坐）', val: brightCount, clickable: true },
+        { key: 'unlisted', label: '名單外警報', val: unlistedGroups.length + ' 家 / ' + rawData.unlisted.length + ' 筆', clickable: true },
+        { key: '', label: '待回補歷史', val: pending, clickable: false },
+        { key: '', label: '累計事件紀錄', val: rawData.events.length, clickable: false }
       ];
       var html = '';
       for (var c = 0; c < cards.length; c++) {
-        html += '<div class="stat-card"><div class="stat-label">' + escHtml(cards[c].label) + '</div><div class="stat-val">' + escHtml(cards[c].val) + '</div></div>';
+        var card = cards[c];
+        var cls = 'stat-card';
+        var clickAttr = '';
+        var arrowHtml = '';
+        if (card.clickable) {
+          cls += ' clickable';
+          if (activeStatView === card.key) {
+            cls += ' active-stat';
+          }
+          clickAttr = ' onclick="onStatClick(\'' + card.key + '\')"';
+          arrowHtml = '<span style="font-size:11px;color:var(--primary);">檢視 ▾</span>';
+        }
+        html += '<div class="' + cls + '"' + clickAttr + '><div class="stat-label"><span>' + escHtml(card.label) + '</span>' + arrowHtml + '</div><div class="stat-val">' + escHtml(card.val) + '</div></div>';
       }
       document.getElementById('statsGrid').innerHTML = html;
+    }
+
+    function onStatClick(viewKey) {
+      activeStatView = viewKey;
+      if (viewKey === 'unlisted') {
+        selectedUnlistedKey = '';
+        switchTab('unlisted');
+        renderStats(computeEffectiveState());
+        renderUnlisted();
+        return;
+      }
+      selectedChipBrandId = '';
+      switchTab('radar');
+      var gf = document.getElementById('groupFilter');
+      var sf = document.getElementById('sortFilter');
+      if (gf) {
+        gf.value = viewKey;
+      }
+      if (sf) {
+        sf.value = 'score_desc';
+      }
+      renderRadar();
+    }
+
+    function selectChipBrand(brandId) {
+      if (selectedChipBrandId === brandId) {
+        selectedChipBrandId = '';
+      } else {
+        selectedChipBrandId = brandId;
+      }
+      renderRadar();
+    }
+
+    function _getChipColorClass(item) {
+      if (item.redFlag === 'BLACKLISTED') {
+        return 'chip-black';
+      }
+      if (item.redFlag === 'PROBATION') {
+        return 'chip-probation';
+      }
+      if (item.score > 70) {
+        return 'chip-green';
+      }
+      if (item.score < 40) {
+        return 'chip-red';
+      }
+      return 'chip-white';
+    }
+
+    function _renderBrandDetailCard(item, state, alwaysExpanded, showCloseBtn) {
+      var br = item.raw;
+      var bid = String(br.Brand_ID || '');
+      var isPendingRow = br.Status === 'PENDING_BACKFILL';
+      var isBlRow = item.redFlag === 'BLACKLISTED';
+      var isProbRow = item.redFlag === 'PROBATION';
+      var isTainted = !!state.blacklistedGroups[item.parentGroup];
+      var cardClass = 'brand-card';
+      var badges = '';
+
+      if (isPendingRow) {
+        badges += '<span class="badge badge-gray">🛠️ 待回補</span>';
+      }
+      if (isBlRow) {
+        cardClass += ' blacklisted';
+        badges += '<span class="badge" style="background:#111827;color:#ffffff;">🚫 黑名單</span>';
+      } else if (isProbRow) {
+        cardClass += ' low';
+        badges += '<span class="badge badge-warn">🟡 留校察看（PROBATION）</span>';
+      } else if (rawData.pendingCount === 0 && !isTainted && item.score > 60) {
+        cardClass += ' bright';
+        badges += '<span class="badge badge-good">✨ 超亮候選</span>';
+      } else if (item.score < 40) {
+        cardClass += ' low';
+        badges += '<span class="badge badge-danger">🔴 低分警戒</span>';
+      }
+      if (!isBlRow && isTainted && rawData.pendingCount === 0) {
+        badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（連坐排除超亮）</span>';
+      }
+
+      var gMin = state.groupMinScore[item.parentGroup];
+      var groupWarn = '';
+      if (!isBlRow && !isTainted && gMin !== undefined && gMin < 50) {
+        groupWarn = ' ｜ <span style="color:#b45309;">同集團最低分 ' + escHtml(gMin) + '</span>';
+      }
+
+      var html = '<div class="' + cardClass + '">';
+      html += '<div class="brand-top"><div>';
+      html += '<div class="brand-title">' + escHtml(br.Brand_Name) + badges + '</div>';
+      html += '<div class="brand-meta">分類：' + escHtml(br.Category || '待補齊') + ' ｜ 母集團：' + escHtml(br.Parent_Group || '待補齊') + ' ｜ 語系：' + escHtml(br.Lang || '待補齊') + groupWarn + '</div>';
+      html += '</div>';
+      html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">';
+      html += '<div class="score-pill">分數：' + escHtml(item.score) + '（累計 ' + escHtml(item.events.length) + ' 筆事件）</div>';
+      if (showCloseBtn) {
+        html += '<button class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="selectChipBrand(\'\')">收合詳細 ✕</button>';
+      }
+      html += '</div></div>';
+
+      if (isBlRow) {
+        html += '<div class="affiliates-box"><b>紅線原因：</b>' + escHtml(item.redReason || '觸發一票否決紅線') + '<br><b>連帶避雷子公司／旗下品牌：</b>' + escHtml(br.Affiliates || '無') + '</div>';
+      } else if (isProbRow) {
+        html += '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:#92400e;font-size:13px;"><b>🟡 留校察看說明：</b>' + escHtml(item.redReason || '近 5 年無重大負面紀錄，持續觀察') + '</div>';
+      } else if (br.Affiliates) {
+        html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
+      }
+
+      var isOpen = alwaysExpanded || !!expandedBrands[bid];
+      if (!alwaysExpanded) {
+        html += '<button class="timeline-toggle" onclick="toggleTimeline(\'' + escHtml(bid) + '\')">' + (isOpen ? '▼ 收合事件時間軸' : '▶ 展開事件時間軸（' + item.events.length + ' 筆）') + '</button>';
+      }
+
+      if (isOpen) {
+        html += '<div class="timeline">';
+        if (!item.evDetails || item.evDetails.length === 0) {
+          html += '<div style="font-size:13px;color:var(--muted);">尚無符合計分門檻之事件紀錄（維持基準分 60）。</div>';
+        } else {
+          for (var ei = 0; ei < item.evDetails.length; ei++) {
+            var det = item.evDetails[ei];
+            var ev = det.ev;
+            var signRaw = det.rawDelta >= 0 ? ('+' + det.rawDelta) : String(det.rawDelta);
+            var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
+            var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
+            var url = safeUrl(ev.Source_URL);
+            var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
+            html += '<div class="event-item">';
+            html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
+            html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
+            html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
+            html += '</div>';
+          }
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+      return html;
+    }
+
+    function renderChipWall(state) {
+      var viewMode = (activeStatView === 'blacklisted' || activeStatView === 'bright') ? activeStatView : 'all';
+      var list = [];
+      for (var i = 0; i < state.items.length; i++) {
+        var it = state.items[i];
+        var isBl = it.redFlag === 'BLACKLISTED';
+        var isPending = it.raw.Status === 'PENDING_BACKFILL';
+        var isTainted = !!state.blacklistedGroups[it.parentGroup];
+
+        if (viewMode === 'blacklisted' && !isBl) {
+          continue;
+        }
+        if (viewMode === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isTainted || it.score <= 60)) {
+          continue;
+        }
+        list.push(it);
+      }
+
+      // 一律由分數高至低排序
+      list.sort(function(a, b) {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        return String(a.raw.Brand_Name || '').localeCompare(String(b.raw.Brand_Name || ''), 'zh-Hant');
+      });
+
+      var titleText = '🏷️ 全部監督品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
+      if (viewMode === 'blacklisted') {
+        titleText = '🚫 黑名單品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
+      } else if (viewMode === 'bright') {
+        titleText = '✨ 超亮候選品牌總覽（含集團連坐過濾、由分數高至低，共 ' + list.length + ' 家）';
+      }
+
+      var html = '<div class="chip-wall-header">';
+      html += '<div style="font-weight:700;font-size:15px;">' + escHtml(titleText) + '</div>';
+      html += '<div class="chip-legend">';
+      html += '<span class="legend-dot chip-green">綠 &gt;70</span>';
+      html += '<span class="legend-dot chip-white" style="border:1px solid #cbd5e1;">白 40~70</span>';
+      html += '<span class="legend-dot chip-red">紅 &lt;40</span>';
+      html += '<span class="legend-dot chip-probation">🟡 留校察看</span>';
+      html += '<span class="legend-dot chip-black">黑名單</span>';
+      html += '</div></div>';
+
+      if (list.length === 0) {
+        html += '<div style="font-size:13px;color:var(--muted);">目前此分類尚無品牌。</div>';
+      } else {
+        html += '<div class="chip-wall">';
+        for (var j = 0; j < list.length; j++) {
+          var item = list[j];
+          var bid = String(item.raw.Brand_ID || '');
+          var colorCls = _getChipColorClass(item);
+          var selCls = selectedChipBrandId === bid ? ' selected' : '';
+          var prefix = item.redFlag === 'BLACKLISTED' ? '🚫 ' : (item.redFlag === 'PROBATION' ? '🟡 ' : (item.raw.Status === 'PENDING_BACKFILL' ? '🛠️ ' : ''));
+          html += '<button type="button" class="brand-chip ' + colorCls + selCls + '" onclick="selectChipBrand(\'' + escHtml(bid) + '\')">';
+          html += '<span>' + prefix + escHtml(item.raw.Brand_Name) + '</span>';
+          html += '<span class="chip-score">' + escHtml(item.score) + '</span>';
+          html += '</button>';
+        }
+        html += '</div>';
+      }
+      document.getElementById('chipWallContainer').innerHTML = html;
+
+      var detailEl = document.getElementById('selectedBrandDetail');
+      var selectedItem = null;
+      if (selectedChipBrandId) {
+        for (var s = 0; s < state.items.length; s++) {
+          if (String(state.items[s].raw.Brand_ID || '') === selectedChipBrandId) {
+            selectedItem = state.items[s];
+            break;
+          }
+        }
+      }
+      if (selectedItem) {
+        detailEl.innerHTML = _renderBrandDetailCard(selectedItem, state, true, true);
+      } else {
+        detailEl.innerHTML = '';
+      }
     }
 
     function toggleTimeline(brandId) {
@@ -564,12 +1097,13 @@
       }
       var state = computeEffectiveState();
       renderStats(state);
+      renderChipWall(state);
 
       var bannerEl = document.getElementById('modeBanner');
       if (rawData.pendingCount > 0) {
         bannerEl.innerHTML = '<div class="banner banner-warn"><b>🛠️ 目前狀態：建檔中（暫不歸類正式黑／超亮名單）</b> — 尚有 <b>' + escHtml(rawData.pendingCount) + '</b> 家待回補品牌；全部建檔完成後將自動啟用黑名單與集團連坐過濾。</div>';
       } else {
-        bannerEl.innerHTML = '<div class="banner banner-info"><b>✅ 正式監控中</b> — 已啟用一票否決黑名單與「同母集團連坐過濾」（同集團若有黑名單品牌，其餘品牌不列入超亮名單）。</div>';
+        bannerEl.innerHTML = '<div class="banner banner-info"><b>✅ 正式監控中</b> — 點擊上方統計卡可快速切換視圖，點擊任一品牌標籤立即查看完整評分與事件時間軸。</div>';
       }
 
       var kw = String(document.getElementById('searchInput').value || '').trim().toLowerCase();
@@ -591,10 +1125,13 @@
         if (groupFilter === 'blacklisted' && !isBl) {
           continue;
         }
-        if (groupFilter === 'low' && (isBl || isPending || it.score >= 55)) {
+        if (groupFilter === 'probation' && it.redFlag !== 'PROBATION') {
           continue;
         }
-        if (groupFilter === 'bright' && (isBl || isPending || isGroupTainted || it.score <= 60)) {
+        if (groupFilter === 'low' && (isBl || it.redFlag === 'PROBATION' || isPending || it.score >= 40)) {
+          continue;
+        }
+        if (groupFilter === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isGroupTainted || it.score <= 60)) {
           continue;
         }
         if (groupFilter === 'pending' && !isPending) {
@@ -619,13 +1156,13 @@
       }
 
       filtered.sort(function(a, b) {
-        if (sortFilter === 'score_desc') {
-          return b.score - a.score;
+        if (sortFilter === 'score_asc') {
+          return a.score - b.score;
         }
         if (sortFilter === 'events_desc') {
           return b.events.length - a.events.length;
         }
-        return a.score - b.score;
+        return b.score - a.score;
       });
 
       if (filtered.length === 0) {
@@ -635,82 +1172,7 @@
 
       var html = '';
       for (var f = 0; f < filtered.length; f++) {
-        var item = filtered[f];
-        var br = item.raw;
-        var bid = String(br.Brand_ID || '');
-        var isPendingRow = br.Status === 'PENDING_BACKFILL';
-        var isBlRow = item.redFlag === 'BLACKLISTED';
-        var isTainted = !!state.blacklistedGroups[item.parentGroup];
-        var cardClass = 'brand-card';
-        var badges = '';
-
-        if (isPendingRow) {
-          badges += '<span class="badge badge-gray">🛠️ 待回補</span>';
-        } else if (isBlRow) {
-          cardClass += ' blacklisted';
-          badges += '<span class="badge badge-danger">🚫 黑名單</span>';
-        } else if (rawData.pendingCount === 0 && !isTainted && item.score > 60) {
-          cardClass += ' bright';
-          badges += '<span class="badge badge-good">✨ 超亮候選</span>';
-        } else if (item.score < 55) {
-          cardClass += ' low';
-          badges += '<span class="badge badge-warn">⚠️ 低分警戒</span>';
-        }
-        if (!isBlRow && isTainted && rawData.pendingCount === 0) {
-          badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（連坐排除超亮）</span>';
-        }
-
-        var gMin = state.groupMinScore[item.parentGroup];
-        var groupWarn = '';
-        if (!isBlRow && !isTainted && gMin !== undefined && gMin < 50) {
-          groupWarn = ' ｜ <span style="color:#b45309;">同集團最低分 ' + escHtml(gMin) + '</span>';
-        }
-
-        html += '<div class="' + cardClass + '">';
-        html += '<div class="brand-top"><div>';
-        html += '<div class="brand-title">' + escHtml(br.Brand_Name) + badges + '</div>';
-        html += '<div class="brand-meta">分類：' + escHtml(br.Category) + ' ｜ 母集團：' + escHtml(br.Parent_Group) + ' ｜ 語系：' + escHtml(br.Lang) + groupWarn + '</div>';
-        html += '</div>';
-        html += '<div class="score-pill">分數：' + escHtml(item.score) + '（累計 ' + escHtml(item.events.length) + ' 筆事件）</div>';
-        html += '</div>';
-
-        if (isBlRow) {
-          html += '<div class="affiliates-box"><b>紅線原因：</b>' + escHtml(item.redReason || '觸發一票否決紅線') + '<br><b>連帶避雷子公司／旗下品牌：</b>' + escHtml(br.Affiliates || '無') + '</div>';
-        } else if (br.Affiliates) {
-          html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
-        }
-
-        var isOpen = !!expandedBrands[bid];
-        html += '<button class="timeline-toggle" onclick="toggleTimeline(\'' + escHtml(bid) + '\')">' + (isOpen ? '▼ 收合事件時間軸' : '▶ 展開事件時間軸（' + item.events.length + ' 筆）') + '</button>';
-
-        if (isOpen) {
-          html += '<div class="timeline">';
-          if (item.events.length === 0) {
-            html += '<div style="font-size:13px;color:var(--muted);">尚無符合計分門檻之事件紀錄（維持基準分 60）。</div>';
-          } else {
-            for (var ei = 0; ei < item.events.length; ei++) {
-              var ev = item.events[ei];
-              var evCat = String(ev.Category || '').trim();
-              var rawDelta = parseFloat(ev.Score_Delta);
-              if (isNaN(rawDelta)) {
-                rawDelta = 0;
-              }
-              var mult = previewWeights[evCat] !== undefined ? previewWeights[evCat] : 1.0;
-              var eff = Math.round(rawDelta * mult * 10) / 10;
-              var signRaw = rawDelta >= 0 ? ('+' + rawDelta) : String(rawDelta);
-              var signEff = eff >= 0 ? ('+' + eff) : String(eff);
-              var url = safeUrl(ev.Source_URL);
-              var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
-              html += '<div class="event-item">';
-              html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(evCat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(mult) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
-              html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
-              html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
-              html += '</div>';
-            }
-          }
-          html += '</div>';
-        }
-        html += '</div>';
+        html += _renderBrandDetailCard(filtered[f], state, false, false);
       }
       document.getElementById('brandList').innerHTML = html;
     }
@@ -757,25 +1219,187 @@
       showToast('已將預覽倍率還原為 1.0（請點擊「儲存並重算試算表」以寫回）。', 'warn');
     }
 
+    function _normalizeUnlistedKey(name) {
+      return String(name || '').toLowerCase().replace(/(股份有限公司|有限公司|集團|台灣|臺灣|企業|公司)/g, '').replace(/[^\w\u4e00-\u9fff]+/g, '');
+    }
+
+    function _groupUnlistedAlerts() {
+      var groupsMap = {};
+      var groups = [];
+      if (!rawData || !rawData.unlisted) {
+        return groups;
+      }
+      for (var i = 0; i < rawData.unlisted.length; i++) {
+        var a = rawData.unlisted[i];
+        var rawName = String(a.Brand_Name || '').trim() || '未命名品牌';
+        var key = _normalizeUnlistedKey(rawName) || _normalizeMatchText(rawName) || rawName;
+        if (!groupsMap[key]) {
+          groupsMap[key] = {
+            key: key,
+            brandName: rawName,
+            latestAt: String(a.Recorded_At || ''),
+            alerts: []
+          };
+          groups.push(groupsMap[key]);
+        }
+        groupsMap[key].alerts.push(a);
+        if (String(a.Recorded_At || '') > groupsMap[key].latestAt) {
+          groupsMap[key].latestAt = String(a.Recorded_At || '');
+        }
+      }
+      // 依通報數由多至少排序（同數則依最新通報時間）
+      groups.sort(function(a, b) {
+        if (b.alerts.length !== a.alerts.length) {
+          return b.alerts.length - a.alerts.length;
+        }
+        return String(b.latestAt || '').localeCompare(String(a.latestAt || ''));
+      });
+      return groups;
+    }
+
+    function selectUnlistedBrand(key) {
+      if (selectedUnlistedKey === key) {
+        selectedUnlistedKey = '';
+      } else {
+        selectedUnlistedKey = key;
+      }
+      renderUnlisted();
+    }
+
     function renderUnlisted() {
-      var el = document.getElementById('unlistedList');
-      if (!rawData.unlisted || rawData.unlisted.length === 0) {
-        el.innerHTML = '<div style="color:var(--muted);font-size:14px;">目前尚無名單外重大警報。</div>';
+      var chipsEl = document.getElementById('unlistedChips');
+      var detailEl = document.getElementById('unlistedDetail');
+      var groups = _groupUnlistedAlerts();
+      if (groups.length === 0) {
+        chipsEl.innerHTML = '<div style="color:var(--muted);font-size:14px;">目前尚無名單外重大警報。</div>';
+        detailEl.innerHTML = '';
         return;
       }
-      var html = '';
-      for (var i = rawData.unlisted.length - 1; i >= 0; i--) {
-        var a = rawData.unlisted[i];
+
+      var chipHtml = '<div class="chip-wall">';
+      var selectedGroup = null;
+      for (var i = 0; i < groups.length; i++) {
+        var g = groups[i];
+        var isSel = selectedUnlistedKey === g.key;
+        if (isSel) {
+          selectedGroup = g;
+        }
+        var cls = g.alerts.length >= 2 ? 'chip-alert-hot' : 'chip-alert';
+        chipHtml += '<button type="button" class="brand-chip ' + cls + (isSel ? ' selected' : '') + '" onclick="selectUnlistedBrand(\'' + escHtml(g.key) + '\')">';
+        chipHtml += '<span>' + escHtml(g.brandName) + '</span>';
+        chipHtml += '<span class="chip-score">' + escHtml(g.alerts.length) + ' 筆</span>';
+        chipHtml += '</button>';
+      }
+      chipHtml += '</div>';
+      chipsEl.innerHTML = chipHtml;
+
+      if (!selectedGroup) {
+        activeUnlistedGroup = null;
+        detailEl.innerHTML = '<div class="card-box" style="color:var(--muted);font-size:13px;text-align:center;">請點擊上方任一品牌標籤以檢視通報詳情，並決定納入監督或直接設為黑名單。</div>';
+        return;
+      }
+
+      activeUnlistedGroup = selectedGroup;
+
+      var dHtml = '<div class="card-box">';
+      dHtml += '<div class="brand-top" style="margin-bottom:12px;">';
+      dHtml += '<div><h3 style="margin:0;">⚠️ ' + escHtml(selectedGroup.brandName) + '（累計通報 ' + escHtml(selectedGroup.alerts.length) + ' 筆）</h3></div>';
+      dHtml += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
+      dHtml += '<button type="button" class="btn btn-primary" style="padding:7px 12px;font-size:13px;" onclick="prefillCurrentUnlisted()">＋ 納入監督</button>';
+      dHtml += '<button type="button" class="btn btn-danger" id="blacklistUnlistedBtn" style="padding:7px 12px;font-size:13px;" onclick="confirmBlacklistCurrentUnlisted()">🚫 直接設為黑名單</button>';
+      dHtml += '</div></div>';
+
+      for (var j = selectedGroup.alerts.length - 1; j >= 0; j--) {
+        var a = selectedGroup.alerts[j];
         var url = safeUrl(a.Source_URL);
         var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(a.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(a.Source_Name || '來源');
-        html += '<div class="brand-card low">';
-        html += '<div class="brand-top"><div><b>' + escHtml(a.Brand_Name) + '</b>（' + escHtml(a.Event_Year) + '）</div>';
-        html += '<button class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="prefillAddBrand(\'' + escHtml(a.Brand_Name) + '\')">＋ 納入監督</button></div>';
-        html += '<div style="font-size:13px;margin-top:6px;">事件：' + escHtml(a.What_Happened) + '</div>';
-        html += '<div style="font-size:12px;color:var(--muted);margin-top:2px;">處理態度：' + escHtml(a.Response_Attitude) + ' ｜ ' + linkHtml + ' ｜ 紀錄時間：' + escHtml(a.Recorded_At) + '</div>';
-        html += '</div>';
+        dHtml += '<div class="brand-card low" style="margin-bottom:8px;">';
+        dHtml += '<div><b>[' + escHtml(a.Event_Year) + ']</b> ' + escHtml(a.What_Happened) + '</div>';
+        dHtml += '<div style="font-size:12px;color:var(--muted);margin-top:4px;">處理態度：' + escHtml(a.Response_Attitude) + ' ｜ ' + linkHtml + ' ｜ 通報時間：' + escHtml(a.Recorded_At) + '</div>';
+        dHtml += '</div>';
       }
-      el.innerHTML = html;
+      dHtml += '</div>';
+      detailEl.innerHTML = dHtml;
+    }
+
+    function runDedupeUnlisted() {
+      var ok = window.confirm('確定清理 Unlisted_Alerts 中「同品牌 14 天內不同媒體重複報導」或「同事件重複通報」的舊列嗎？（每個事件保留 1 筆代表紀錄，不影響 Brands 與 Events）');
+      if (!ok) {
+        return;
+      }
+      clearToast();
+      var btn = document.getElementById('dedupeUnlistedBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '正在清理重複通報...';
+      }
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🧹 一鍵清理重複通報';
+          }
+          selectedUnlistedKey = '';
+          applyDashboard(res.dashboard);
+          showToast(
+            '🧹 清理完成：原 ' + res.beforeCount + ' 筆 → 保留 ' + res.afterCount + ' 筆（已移除 ' + res.removedCount + ' 筆重複報導）！',
+            'ok'
+          );
+        })
+        .withFailureHandler(function(err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🧹 一鍵清理重複通報';
+          }
+          showToast('清理失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .dedupeUnlistedAlerts();
+    }
+
+    function prefillCurrentUnlisted() {
+      if (!activeUnlistedGroup) {
+        return;
+      }
+      prefillAddBrand(activeUnlistedGroup.brandName);
+    }
+
+    function confirmBlacklistCurrentUnlisted() {
+      if (!activeUnlistedGroup || !activeUnlistedGroup.alerts || activeUnlistedGroup.alerts.length === 0) {
+        return;
+      }
+      var brandName = activeUnlistedGroup.brandName;
+      var latestAlert = activeUnlistedGroup.alerts[activeUnlistedGroup.alerts.length - 1];
+      var defaultReason = '名單外重大警報直設黑名單：' + String(latestAlert.What_Happened || '').replace(/\s+/g, ' ').slice(0, 60);
+      var reason = window.prompt('確定將「' + brandName + '」直接設為黑名單？請確認或編輯紅線原因：', defaultReason);
+      if (reason === null) {
+        return;
+      }
+      clearToast();
+      var btn = document.getElementById('blacklistUnlistedBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '正在設為黑名單...';
+      }
+      google.script.run
+        .withSuccessHandler(function(res) {
+          applyDashboard(res.dashboard);
+          var msg = res.existed
+            ? ('🚫 已將既有品牌「' + res.brandName + '」更新為黑名單！')
+            : ('🚫 已將「' + res.brandName + '」直接加入黑名單（隔天 08:23 將自動補齊母集團與關聯子公司）！');
+          showToast(msg, 'ok');
+          onStatClick('blacklisted');
+        })
+        .withFailureHandler(function(err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🚫 直接設為黑名單';
+          }
+          showToast('設為黑名單失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .blacklistUnlistedBrand({
+          Brand_Name: brandName,
+          Red_Flag_Reason: String(reason || '').trim() || defaultReason
+        });
     }
 
     function prefillAddBrand(brandName) {
@@ -786,6 +1410,11 @@
 
     function applyDashboard(data) {
       rawData = data;
+      previewDecayMode = data.decayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
+      var decaySel = document.getElementById('decayModeSelect');
+      if (decaySel) {
+        decaySel.value = previewDecayMode;
+      }
       previewWeights = {};
       for (var i = 0; i < data.weights.length; i++) {
         var cat = String(data.weights[i].Category || '').trim();
@@ -796,9 +1425,508 @@
       }
       document.getElementById('subStatus').textContent = '最後同步時間：' + data.fetchedAt + '（僅限本人存取）';
       populateCategoryFilter();
+      populateImportBrandSelect();
       renderWeights();
       renderRadar();
       renderUnlisted();
+    }
+
+    function populateImportBrandSelect() {
+      var sel = document.getElementById('importBrandSelect');
+      if (!sel || !rawData) {
+        return;
+      }
+      var prev = sel.value;
+      var counts = {};
+      for (var e = 0; e < rawData.events.length; e++) {
+        var eb = String(rawData.events[e].Brand_ID || '').trim();
+        if (eb) {
+          counts[eb] = (counts[eb] || 0) + 1;
+        }
+      }
+      var sorted = rawData.brands.slice();
+      sorted.sort(function(a, b) {
+        return String(a.Brand_Name || '').localeCompare(String(b.Brand_Name || ''), 'zh-Hant');
+      });
+      var html = '<option value="__AUTO__">🤖 自動依 JSON 內的 brand_name 對應（支援一次匯入多個品牌）</option>';
+      for (var i = 0; i < sorted.length; i++) {
+        var br = sorted[i];
+        var bid = String(br.Brand_ID || '');
+        var cnt = counts[bid] || 0;
+        html += '<option value="' + escHtml(bid) + '">僅強制匯入至：' + escHtml(br.Brand_Name) + '（分數 ' + escHtml(br.Current_Score) + '｜累計 ' + escHtml(cnt) + ' 筆）</option>';
+      }
+      sel.innerHTML = html;
+      sel.value = prev || '__AUTO__';
+    }
+
+    function clearImportPreview() {
+      parsedImportCandidates = [];
+      var area = document.getElementById('importPreviewArea');
+      if (area) {
+        area.innerHTML = '';
+      }
+    }
+
+    function resetImportForm() {
+      document.getElementById('importJsonInput').value = '';
+      clearImportPreview();
+    }
+
+    function _normalizeMatchText(str) {
+      return String(str || '').toLowerCase().replace(/[\s\-_()（）【】\[\].,，。、]+/g, '');
+    }
+
+    function _stripParenText(str) {
+      return String(str || '').replace(/[（(][^）)]*[）)]/g, '').trim();
+    }
+
+    function _matchBrandByName(hintName) {
+      var hint = String(hintName || '').trim();
+      if (!hint || !rawData || !rawData.brands) {
+        return { brandId: '', ambiguous: false };
+      }
+      var brands = rawData.brands;
+      var hintLower = hint.toLowerCase();
+      var hintNorm = _normalizeMatchText(hint);
+      var hintBare = _normalizeMatchText(_stripParenText(hint));
+
+      // 1. Brand_ID 或 Brand_Name 完全相符
+      for (var i = 0; i < brands.length; i++) {
+        var bId = String(brands[i].Brand_ID || '').trim();
+        var bName = String(brands[i].Brand_Name || '').trim();
+        if (bId.toLowerCase() === hintLower || bName.toLowerCase() === hintLower) {
+          return { brandId: bId, ambiguous: false };
+        }
+      }
+
+      // 2. 正規化 Brand_Name（或去括號主名稱）唯一相符
+      var normMatches = [];
+      for (var j = 0; j < brands.length; j++) {
+        var bId2 = String(brands[j].Brand_ID || '').trim();
+        var bName2 = String(brands[j].Brand_Name || '').trim();
+        var bnNorm = _normalizeMatchText(bName2);
+        var bnBare = _normalizeMatchText(_stripParenText(bName2));
+        if ((hintNorm && (bnNorm === hintNorm || bnBare === hintNorm)) || (hintBare && (bnNorm === hintBare || bnBare === hintBare))) {
+          normMatches.push(bId2);
+        }
+      }
+      if (normMatches.length === 1) {
+        return { brandId: normMatches[0], ambiguous: false };
+      }
+      if (normMatches.length > 1) {
+        return { brandId: '', ambiguous: true };
+      }
+
+      // 3. Search_Keywords 精確詞項比對（唯一命中）
+      var kwMatches = [];
+      for (var k = 0; k < brands.length; k++) {
+        var bId3 = String(brands[k].Brand_ID || '').trim();
+        var kwParts = String(brands[k].Search_Keywords || '').split(',');
+        var hit = false;
+        for (var p = 0; p < kwParts.length; p++) {
+          var kwNorm = _normalizeMatchText(kwParts[p]);
+          if (kwNorm && (kwNorm === hintNorm || (hintBare && kwNorm === hintBare))) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) {
+          kwMatches.push(bId3);
+        }
+      }
+      if (kwMatches.length === 1) {
+        return { brandId: kwMatches[0], ambiguous: false };
+      }
+      return { brandId: '', ambiguous: kwMatches.length > 1 };
+    }
+
+    function _scanBalancedJsonBlocks(text) {
+      var results = [];
+      var inStr = false;
+      var escaped = false;
+      var depth = 0;
+      var start = -1;
+      var openCh = '';
+      var closeCh = '';
+
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (inStr) {
+          if (escaped) {
+            escaped = false;
+          } else if (ch === '\\') {
+            escaped = true;
+          } else if (ch === '"') {
+            inStr = false;
+          }
+          continue;
+        }
+        if (ch === '"') {
+          inStr = true;
+          continue;
+        }
+        if (depth === 0) {
+          if (ch === '{' || ch === '[') {
+            start = i;
+            openCh = ch;
+            closeCh = ch === '{' ? '}' : ']';
+            depth = 1;
+          }
+        } else {
+          if (ch === openCh) {
+            depth += 1;
+          } else if (ch === closeCh) {
+            depth -= 1;
+            if (depth === 0 && start !== -1) {
+              var chunk = text.slice(start, i + 1);
+              try {
+                results.push(JSON.parse(chunk));
+              } catch (e) {}
+              start = -1;
+            }
+          }
+        }
+      }
+      return results;
+    }
+
+    function _extractJsonPayload(rawText) {
+      var txt = String(rawText || '').trim();
+      if (!txt) {
+        throw new Error('請先貼上 JSON 內容');
+      }
+      var fence = String.fromCharCode(96) + String.fromCharCode(96) + String.fromCharCode(96);
+      var blocks = [];
+
+      // 優先擷取所有程式碼區塊（支援一次貼 5 個 fenced JSON）
+      var pos = 0;
+      while (true) {
+        var fStart = txt.indexOf(fence, pos);
+        if (fStart === -1) {
+          break;
+        }
+        var nl = txt.indexOf('\n', fStart);
+        var fEnd = txt.indexOf(fence, nl !== -1 ? nl + 1 : fStart + 3);
+        if (nl !== -1 && fEnd !== -1 && fEnd > nl) {
+          var inner = txt.slice(nl + 1, fEnd).trim();
+          try {
+            blocks.push(JSON.parse(inner));
+          } catch (eInner) {
+            var scannedInner = _scanBalancedJsonBlocks(inner);
+            for (var si = 0; si < scannedInner.length; si++) {
+              blocks.push(scannedInner[si]);
+            }
+          }
+          pos = fEnd + 3;
+        } else {
+          break;
+        }
+      }
+
+      if (blocks.length > 0) {
+        return blocks.length === 1 ? blocks[0] : blocks;
+      }
+
+      try {
+        return JSON.parse(txt);
+      } catch (eDirect) {
+        var scanned = _scanBalancedJsonBlocks(txt);
+        if (scanned.length > 0) {
+          return scanned.length === 1 ? scanned[0] : scanned;
+        }
+        throw new Error('JSON 格式解析失敗，請確認貼上的內容為合法 JSON（不可含註解或尾隨逗號）');
+      }
+    }
+
+    function _flattenImportEvents(payload) {
+      var out = [];
+      function pushEvent(ev, fallbackBrand) {
+        if (!ev || typeof ev !== 'object') {
+          return;
+        }
+        var hint = String(ev.brand_name || ev.Brand_Name || fallbackBrand || '').trim();
+        out.push({ raw: ev, hintBrandName: hint });
+      }
+      function walk(node, inheritedBrand) {
+        if (!node) {
+          return;
+        }
+        if (Array.isArray(node)) {
+          for (var i = 0; i < node.length; i++) {
+            walk(node[i], inheritedBrand);
+          }
+          return;
+        }
+        if (typeof node !== 'object') {
+          return;
+        }
+        var ownBrand = String(node.brand_name || node.Brand_Name || inheritedBrand || '').trim();
+        if (Array.isArray(node.brands)) {
+          for (var b = 0; b < node.brands.length; b++) {
+            walk(node.brands[b], '');
+          }
+          return;
+        }
+        if (Array.isArray(node.events)) {
+          for (var e = 0; e < node.events.length; e++) {
+            pushEvent(node.events[e], ownBrand);
+          }
+          return;
+        }
+        if (node.what_happened !== undefined || node.What_Happened !== undefined || node.source_url !== undefined || node.Source_URL !== undefined) {
+          pushEvent(node, ownBrand);
+        }
+      }
+      walk(payload, '');
+      return out;
+    }
+
+    function _evaluateImportCandidates() {
+      var existingBrandUrls = {};
+      var existingByBrandYear = {};
+      var brandNameMap = {};
+      for (var b = 0; b < rawData.brands.length; b++) {
+        var bId0 = String(rawData.brands[b].Brand_ID || '').trim();
+        brandNameMap[bId0] = String(rawData.brands[b].Brand_Name || bId0);
+      }
+      for (var i = 0; i < rawData.events.length; i++) {
+        var ex = rawData.events[i];
+        var exBid = String(ex.Brand_ID || '').trim();
+        var exUrl = String(ex.Source_URL || '').trim();
+        var ey = String(ex.Event_Year || '').trim();
+        if (exBid && exUrl) {
+          existingBrandUrls[exBid + '|' + exUrl] = true;
+        }
+        if (exBid && ey) {
+          var byKey = exBid + '|' + ey;
+          if (!existingByBrandYear[byKey]) {
+            existingByBrandYear[byKey] = [];
+          }
+          existingByBrandYear[byKey].push(String(ex.What_Happened || ''));
+        }
+      }
+
+      var batchBrandUrls = {};
+      var readyCount = 0;
+      var dupCount = 0;
+      var badCount = 0;
+      var unmappedCount = 0;
+
+      for (var idx = 0; idx < parsedImportCandidates.length; idx++) {
+        var item = parsedImportCandidates[idx];
+        var errs = [];
+        if (!item.year) { errs.push('缺少 event_year'); }
+        if (!item.what) { errs.push('缺少 what_happened'); }
+        if (!VALID_IMPORT_CATEGORIES[item.cat]) { errs.push('非白名單類別：' + (item.cat || '空白')); }
+        if (isNaN(item.scoreNum) || item.scoreNum < -50 || item.scoreNum > 30) { errs.push('分數超出範圍 (-50 ~ +30)'); }
+        if (!safeUrl(item.srcUrl)) { errs.push('缺少合法 http(s):// 原始網址'); }
+
+        item.targetBrandName = item.targetBrandId ? (brandNameMap[item.targetBrandId] || item.targetBrandId) : '';
+        var buKey = item.targetBrandId + '|' + item.srcUrl;
+        var sameYearNotes = (item.targetBrandId && item.year) ? (existingByBrandYear[item.targetBrandId + '|' + item.year] || []) : [];
+
+        if (errs.length > 0) {
+          item.status = 'invalid';
+          item.note = errs.join('；');
+          badCount += 1;
+        } else if (!item.targetBrandId) {
+          item.status = 'unmapped';
+          item.note = item.ambiguous
+            ? ('品牌「' + item.hintBrandName + '」同時符合多個名稱，請從下方下拉手動指定')
+            : ('在 Brands 分頁找不到「' + (item.hintBrandName || '未標示品牌') + '」，請從下方下拉選擇對應品牌（若尚未建檔請先至「新增監督品牌」加入）');
+          unmappedCount += 1;
+        } else if (existingBrandUrls[buKey] || batchBrandUrls[buKey]) {
+          item.status = 'dup';
+          item.note = '該品牌已收錄相同 Source_URL（自動略過防重複）';
+          dupCount += 1;
+        } else {
+          batchBrandUrls[buKey] = true;
+          readyCount += 1;
+          if (sameYearNotes.length > 0) {
+            item.status = 'warn_year';
+            item.note = item.targetBrandName + ' 在 ' + item.year + ' 年已有既有紀錄，請核對是否為同一場事件：' + sameYearNotes.join(' / ');
+          } else {
+            item.status = 'ok';
+            item.note = '';
+          }
+        }
+      }
+
+      return { readyCount: readyCount, dupCount: dupCount, badCount: badCount, unmappedCount: unmappedCount };
+    }
+
+    function onPreviewBrandChange(idx, newBrandId) {
+      if (parsedImportCandidates[idx]) {
+        parsedImportCandidates[idx].targetBrandId = String(newBrandId || '').trim();
+        parsedImportCandidates[idx].ambiguous = false;
+        renderImportPreview();
+      }
+    }
+
+    function _buildInlineBrandSelect(idx, currentBid) {
+      var sorted = rawData.brands.slice();
+      sorted.sort(function(a, b) {
+        return String(a.Brand_Name || '').localeCompare(String(b.Brand_Name || ''), 'zh-Hant');
+      });
+      var html = '<select onchange="onPreviewBrandChange(' + idx + ', this.value)" style="padding:4px 8px;font-size:12px;border:1px solid var(--border);border-radius:6px;margin-left:6px;">';
+      html += '<option value="">-- 請選擇對應品牌 --</option>';
+      for (var i = 0; i < sorted.length; i++) {
+        var bId = String(sorted[i].Brand_ID || '');
+        var selAttr = bId === currentBid ? ' selected' : '';
+        html += '<option value="' + escHtml(bId) + '"' + selAttr + '>' + escHtml(sorted[i].Brand_Name) + '</option>';
+      }
+      html += '</select>';
+      return html;
+    }
+
+    function renderImportPreview() {
+      var stats = _evaluateImportCandidates();
+      var html = '<div class="card-box">';
+      html += '<h3 style="margin-top:0;">🔍 預覽結果：可匯入 ' + stats.readyCount + ' 筆｜待指定品牌 ' + stats.unmappedCount + ' 筆｜重複略過 ' + stats.dupCount + ' 筆｜格式錯誤 ' + stats.badCount + ' 筆</h3>';
+
+      for (var p = 0; p < parsedImportCandidates.length; p++) {
+        var item = parsedImportCandidates[p];
+        var cls = 'preview-item';
+        var checkedAttr = '';
+        var disabledAttr = '';
+        var tagHtml = '';
+
+        if (item.status === 'ok') {
+          checkedAttr = ' checked';
+          tagHtml = '<span class="badge badge-good">✅ 可匯入</span>';
+        } else if (item.status === 'warn_year') {
+          cls += ' warn-year';
+          checkedAttr = ' checked';
+          tagHtml = '<span class="badge badge-warn">⚠️ 同年度已有事件（請確認）</span>';
+        } else if (item.status === 'unmapped') {
+          cls += ' warn-year';
+          disabledAttr = ' disabled';
+          tagHtml = '<span class="badge badge-warn">❓ 待指定品牌</span>';
+        } else if (item.status === 'dup') {
+          cls += ' dup';
+          disabledAttr = ' disabled';
+          tagHtml = '<span class="badge badge-gray">⏭️ 重複略過</span>';
+        } else {
+          cls += ' invalid';
+          disabledAttr = ' disabled';
+          tagHtml = '<span class="badge badge-danger">❌ 格式錯誤</span>';
+        }
+
+        var signScore = !isNaN(item.scoreNum) ? (item.scoreNum >= 0 ? ('+' + item.scoreNum) : String(item.scoreNum)) : '?';
+        var validLink = safeUrl(item.srcUrl);
+        var linkHtml = validLink ? ('<a href="' + escHtml(validLink) + '" target="_blank" rel="noopener noreferrer">' + escHtml(item.srcName) + ' ↗</a>') : escHtml(item.srcUrl || '無有效連結');
+
+        html += '<div class="' + cls + '">';
+        html += '<div style="display:flex;gap:8px;align-items:flex-start;">';
+        html += '<input type="checkbox" id="imp_chk_' + p + '"' + checkedAttr + disabledAttr + ' style="margin-top:4px;cursor:pointer;">';
+        html += '<div style="flex:1;">';
+        html += '<div><b>[' + escHtml(item.year || '無年份') + '] ' + escHtml(item.cat || '未分類') + '（' + escHtml(signScore) + ' 分）</b>' + tagHtml + '</div>';
+        html += '<div style="margin-top:4px;font-size:12px;color:#1e40af;">對應品牌：' + _buildInlineBrandSelect(p, item.targetBrandId) + (item.hintBrandName ? (' <span style="color:var(--muted);">（JSON 原標示：' + escHtml(item.hintBrandName) + '）</span>') : '') + '</div>';
+        html += '<div style="margin-top:4px;">事件：' + escHtml(item.what) + '</div>';
+        if (item.att) {
+          html += '<div style="color:var(--muted);">處理態度：' + escHtml(item.att) + '</div>';
+        }
+        html += '<div style="color:var(--muted);">來源：' + linkHtml + '</div>';
+        if (item.note) {
+          html += '<div style="margin-top:4px;font-size:12px;color:#b45309;"><b>提示：</b>' + escHtml(item.note) + '</div>';
+        }
+        html += '</div></div></div>';
+      }
+
+      if (stats.readyCount > 0) {
+        html += '<div style="margin-top:12px;"><button type="button" class="btn btn-primary" id="confirmImportBtn" onclick="confirmImportEvents()">✅ 確認寫入已勾選事件（共 ' + stats.readyCount + ' 筆）並重算分數</button></div>';
+      }
+      html += '</div>';
+      document.getElementById('importPreviewArea').innerHTML = html;
+    }
+
+    function parseAndPreviewImport() {
+      clearToast();
+      var modeBid = document.getElementById('importBrandSelect').value || '__AUTO__';
+      var parsed;
+      try {
+        parsed = _extractJsonPayload(document.getElementById('importJsonInput').value);
+      } catch (err) {
+        showToast(err.message || String(err), 'err');
+        return;
+      }
+
+      var flatList = _flattenImportEvents(parsed);
+      if (!flatList || flatList.length === 0) {
+        showToast('JSON 中找不到任何可匯入的事件紀錄（請確認包含 events 陣列）。', 'warn');
+        return;
+      }
+
+      parsedImportCandidates = [];
+      for (var idx = 0; idx < flatList.length; idx++) {
+        var entry = flatList[idx];
+        var ev = entry.raw || {};
+        var matched = modeBid === '__AUTO__'
+          ? _matchBrandByName(entry.hintBrandName)
+          : { brandId: modeBid, ambiguous: false };
+
+        parsedImportCandidates.push({
+          raw: ev,
+          hintBrandName: entry.hintBrandName,
+          targetBrandId: matched.brandId,
+          ambiguous: matched.ambiguous,
+          year: String(ev.event_year || ev.Event_Year || '').trim(),
+          cat: String(ev.category || ev.Category || '').trim(),
+          what: String(ev.what_happened || ev.What_Happened || '').trim(),
+          att: String(ev.response_attitude || ev.Response_Attitude || '').trim(),
+          srcName: String(ev.source_name || ev.Source_Name || 'Deep Research').trim(),
+          srcUrl: String(ev.source_url || ev.Source_URL || '').trim(),
+          scoreNum: parseInt(ev.score_delta !== undefined ? ev.score_delta : ev.Score_Delta, 10),
+          status: 'ok',
+          note: ''
+        });
+      }
+
+      renderImportPreview();
+    }
+
+    function confirmImportEvents() {
+      clearToast();
+      var modeBid = document.getElementById('importBrandSelect').value || '__AUTO__';
+      var selected = [];
+      for (var i = 0; i < parsedImportCandidates.length; i++) {
+        var chk = document.getElementById('imp_chk_' + i);
+        if (chk && chk.checked && !chk.disabled && parsedImportCandidates[i].targetBrandId) {
+          var copy = {};
+          var orig = parsedImportCandidates[i].raw;
+          for (var k in orig) {
+            if (Object.prototype.hasOwnProperty.call(orig, k)) {
+              copy[k] = orig[k];
+            }
+          }
+          copy.target_brand_id = parsedImportCandidates[i].targetBrandId;
+          selected.push(copy);
+        }
+      }
+      if (selected.length === 0) {
+        showToast('請至少勾選 1 筆已指定品牌的事件再匯入。', 'warn');
+        return;
+      }
+      var btn = document.getElementById('confirmImportBtn');
+      btn.disabled = true;
+      btn.textContent = '正在批次寫入 Events 並重算分數...';
+      google.script.run
+        .withSuccessHandler(function(res) {
+          btn.disabled = false;
+          resetImportForm();
+          applyDashboard(res.dashboard);
+          var namesText = res.brandNames && res.brandNames.length > 0 ? ('（' + res.brandNames.join('、') + '）') : '';
+          showToast(
+            '✅ 已完成 ' + res.brandCount + ' 個品牌' + namesText + '共寫入 ' + res.importedCount + ' 筆 Deep Research 事件（略過重複 ' + res.skippedCount + ' 筆），並重算全部分數！',
+            'ok'
+          );
+          switchTab('radar');
+        })
+        .withFailureHandler(function(err) {
+          btn.disabled = false;
+          showToast('匯入失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .importDeepResearchEvents(modeBid, selected);
     }
 
     function loadData() {
@@ -834,7 +1962,7 @@
           btn.textContent = '儲存並重算試算表';
           showToast('儲存失敗：' + (err && err.message ? err.message : err), 'err');
         })
-        .saveWeightsAndRecalculate(previewWeights);
+        .saveWeightsAndRecalculate(previewWeights, previewDecayMode);
     }
 
     function submitAddBrand(e) {

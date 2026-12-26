@@ -27,6 +27,7 @@ jobs:
       - name: Run Saturday Digest
         env:
           TIER_MODE: ${{ vars.TIER_MODE || 'FREE' }}
+          TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
           ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

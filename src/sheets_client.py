@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Any, Dict, List
 import gspread
 from google.oauth2.service_account import Credentials
+from scoring_engine import (
+    FOOD_SAFETY_INTENTIONAL_LIMIT,
+    FOOD_SAFETY_SUPPLIER_LIMIT,
+    evaluate_brand_events,
+    get_time_decay_mode,
+    normalize_food_safety_type,
+)
 
 TZ_TAIPEI = timezone(timedelta(hours=8))
 
@@ -196,33 +203,25 @@ class SheetsClient:
         self.events_ws.append_rows(rows)
 
     def _normalize_food_safety_type(self, category: str, is_food_safety: Any) -> str:
-        cat = str(category or "").strip()
-        if "明知" in cat or "故意" in cat:
-            return "intentional"
-        if "監督" in cat or "供應商" in cat or "食安" in cat:
-            return "supplier"
-        if str(is_food_safety).strip().upper() == "TRUE":
-            return "supplier"
-        return ""
+        return normalize_food_safety_type(category, is_food_safety)
 
     def update_brand_after_scan(self, brand_row: Dict, new_events: List[Dict], mark_monitored: bool = False) -> Dict:
         weights = self.get_weights()
-        score = float(brand_row.get("Current_Score", 60))
-        fs_total = int(brand_row.get("Food_Safety_Count", 0))
-        red_flag = brand_row.get("Red_Flag_Status", "NORMAL") or "NORMAL"
-        red_reason = brand_row.get("Red_Flag_Reason", "")
+        all_events = self.get_events()
+        bid = str(brand_row.get("Brand_ID", "")).strip()
+        b_evs = [ev for ev in all_events if str(ev.get("Brand_ID", "")).strip() == bid]
+
+        eval_res = evaluate_brand_events(brand_row, b_evs, weights)
+        final_score = eval_res["final_score"]
+        fs_total = eval_res["fs_total"]
+        red_flag = eval_res["red_flag"]
+        red_reason = eval_res["red_reason"]
 
         for ev in new_events:
-            cat = ev.get("category", "")
-            mult = weights.get(cat, 1.0)
-            score += int(ev.get("score_delta", 0)) * mult
-            if self._normalize_food_safety_type(cat, ev.get("is_food_safety")):
-                fs_total += 1
             if ev.get("trigger_red_flag"):
                 red_flag = "BLACKLISTED"
                 red_reason = ev.get("red_flag_reason") or ev.get("what_happened", "")
 
-        final_score = int(round(score))
         status = "MONITORING" if mark_monitored else brand_row.get("Status", "MONITORING")
         now_str = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
         row_idx = brand_row["_row_idx"]
@@ -237,8 +236,9 @@ class SheetsClient:
         })
         return brand_row
 
-    def recalculate_all_brands(self) -> List[Dict[str, Any]]:
-        """依據 Weights 分頁倍率與所有歷史 Events，重新計算全部品牌總分與食安紅線。"""
+    def recalculate_all_brands(self, decay_mode: str = "") -> List[Dict[str, Any]]:
+        """依據 Weights 分頁倍率、時間衰減（原諒機制）與歷史 Events，重算全部品牌總分與紅線。"""
+        mode = get_time_decay_mode(decay_mode)
         weights = self.get_weights()
         brands = self.get_brands()
         events = self.get_events()
@@ -254,50 +254,29 @@ class SheetsClient:
         for b in brands:
             bid = str(b.get("Brand_ID", "")).strip()
             b_evs = events_by_brand.get(bid, [])
-            score = 60.0
-            fs_intentional = 0
-            fs_supplier = 0
-
-            for ev in b_evs:
-                cat = str(ev.get("Category", "")).strip()
-                try:
-                    raw_delta = float(ev.get("Score_Delta", 0))
-                except (TypeError, ValueError):
-                    raw_delta = 0.0
-                score += raw_delta * weights.get(cat, 1.0)
-
-                fs_type = self._normalize_food_safety_type(cat, ev.get("Is_Food_Safety"))
-                if fs_type == "intentional":
-                    fs_intentional += 1
-                elif fs_type == "supplier":
-                    fs_supplier += 1
-
-            final_score = int(round(score))
-            fs_total = fs_intentional + fs_supplier
-            red_flag = b.get("Red_Flag_Status", "NORMAL") or "NORMAL"
-            red_reason = str(b.get("Red_Flag_Reason", "")).strip()
-
-            reasons = []
-            if fs_intentional >= FOOD_SAFETY_INTENTIONAL_LIMIT:
-                reasons.append(f"食安明知故意累計 {fs_intentional} 次（達 {FOOD_SAFETY_INTENTIONAL_LIMIT} 次紅線）")
-            if fs_supplier >= FOOD_SAFETY_SUPPLIER_LIMIT:
-                reasons.append(f"食安監督不周累計 {fs_supplier} 次（達 {FOOD_SAFETY_SUPPLIER_LIMIT} 次紅線）")
-
-            if reasons:
-                red_flag = "BLACKLISTED"
-                red_reason = "；".join(reasons)
+            eval_res = evaluate_brand_events(b, b_evs, weights, decay_mode=mode)
 
             status = b.get("Status", "PENDING_BACKFILL")
-            updates.append([status, final_score, fs_total, red_flag, red_reason, now_str])
+            updates.append([
+                status,
+                eval_res["final_score"],
+                eval_res["fs_total"],
+                eval_res["red_flag"],
+                eval_res["red_reason"],
+                now_str,
+            ])
             b.update({
-                "Current_Score": final_score, "Food_Safety_Count": fs_total,
-                "Red_Flag_Status": red_flag, "Red_Flag_Reason": red_reason, "Last_Updated": now_str
+                "Current_Score": eval_res["final_score"],
+                "Food_Safety_Count": eval_res["fs_total"],
+                "Red_Flag_Status": eval_res["red_flag"],
+                "Red_Flag_Reason": eval_res["red_reason"],
+                "Last_Updated": now_str,
             })
 
         if updates:
             end_row = 1 + len(updates)
             self.brands_ws.update(f"H2:M{end_row}", updates)
-            print(f"[SheetsClient] 已依最新 Weights 完成 {len(updates)} 個品牌分數與紅線重算。")
+            print(f"[SheetsClient] 已依最新 Weights 與時間衰減模式 ({mode}) 完成 {len(updates)} 個品牌分數與紅線重算。")
         return brands
 
     def append_unlisted_alerts(self, alerts: List[Dict]) -> None:

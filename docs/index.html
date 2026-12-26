@@ -254,12 +254,12 @@
       <summary>💡 30 秒看懂這套消費倫理評分哲學（點擊展開）</summary>
       <div class="philosophy-grid">
         <div class="phil-item">
-          <b>1. 消費者越難自保，權重越高</b>
-          食安、隱私詐欺、環境污染扣分最重；陳年舊聞維持 1.0 倍全額計分，不隨時間淡忘。
+          <b>1. 普世時間衰減（原諒機制）＋ 累犯不打折</b>
+          0～3 年 1.0x、4～7 年 0.6x、超過 7 年 0.3x；若負面類別於近 3 年內再犯，同類舊案強制回 1.0x 不打折！
         </div>
         <div class="phil-item">
-          <b>2. 區分「明知故意」與「監督不周」</b>
-          被踢爆明知故意累計 2 次、監督不周累計 5 次即觸發黑名單；未被踢爆的「主動預防性召回」反給正面小加分（+3~+8）且不計食安次數。
+          <b>2. 食安三分類 ＋ 留校察看（PROBATION）</b>
+          明知故意 2 次（不分年份）、監督不周近 5 年內 5 次觸發黑名單；曾觸紅線但近 5 年無重大負面轉為「留校察看」；主動召回反給正面小加分（+3~+8）。
         </div>
         <div class="phil-item">
           <b>3. 對客戶好 ≫ 公益，法規合規不計分</b>
@@ -291,7 +291,8 @@
         <select id="groupFilter" onchange="renderRadar()">
           <option value="all">全部狀態</option>
           <option value="blacklisted">🚫 黑名單</option>
-          <option value="low">⚠️ 低分警戒（&lt; 55）</option>
+          <option value="probation">🟡 留校察看（PROBATION）</option>
+          <option value="low">⚠️ 低分警戒（&lt; 40）</option>
           <option value="bright">✨ 超亮名單（含集團連坐過濾）</option>
         </select>
         <select id="sortFilter" onchange="renderRadar()">
@@ -310,13 +311,21 @@
           在 Demo 中所有調整僅存於你的瀏覽器（<code>localStorage</code>），即時重算分數與黑／超亮名單；部署你自己的私人 GAS 後台後，按「儲存並重算」就會直接寫回你的 Google 試算表！
         </p>
 
+        <div style="margin-bottom:14px;padding:12px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;">
+          <label for="decayModeSelect" style="display:block;font-size:13px;font-weight:700;margin-bottom:6px;">⏳ 時間衰減（原諒機制）</label>
+          <select id="decayModeSelect" onchange="onDecayModeChange(this.value)" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;">
+            <option value="STANDARD">普世衰減（0-3年 1.0x / 4-7年 0.6x / 7年以上 0.3x，累犯不打折）</option>
+            <option value="STRICT">嚴格記帳（所有舊聞永久 1.0x）</option>
+          </select>
+        </div>
+
         <div class="form-grid" style="margin-bottom:14px;padding:12px;background:#f8fafc;border-radius:10px;">
           <div class="form-field">
             <label for="limitIntentional">🚫 食安「明知故意」黑名單紅線次數（預設 2 次）</label>
             <input id="limitIntentional" type="number" min="1" max="5" step="1" value="2" oninput="onLimitChange()">
           </div>
           <div class="form-field">
-            <label for="limitSupplier">🚫 食安「監督不周」黑名單紅線次數（預設 5 次）</label>
+            <label for="limitSupplier">🚫 食安「監督不周」紅線次數（普世模式為近 5 年內，預設 5 次）</label>
             <input id="limitSupplier" type="number" min="1" max="10" step="1" value="5" oninput="onLimitChange()">
           </div>
         </div>
@@ -397,8 +406,18 @@
     var baseEvents = [];
     var userWeights = {};
     var userLimits = { intentional: 2, supplier: 5 };
+    var userDecayMode = 'STANDARD';
     var customBrands = [];
     var expandedBrands = {};
+
+    var NEGATIVE_CATEGORIES_PUB = {
+      '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
+      '隱私詐欺': true, '環境破壞': true, '領導人道德': true, '危機處理負面': true, '勞資': true
+    };
+    var MAJOR_NEGATIVE_CATEGORIES_PUB = {
+      '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
+      '隱私詐欺': true, '環境破壞': true, '領導人道德': true
+    };
 
     function escHtml(str) {
       return String(str === null || str === undefined ? '' : str)
@@ -437,6 +456,7 @@
         userWeights[DEFAULT_WEIGHT_DEFS[i].Category] = DEFAULT_WEIGHT_DEFS[i].Multiplier;
       }
       userLimits = { intentional: 2, supplier: 5 };
+      userDecayMode = 'STANDARD';
       try {
         var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
         if (saved && saved.weights) {
@@ -453,17 +473,46 @@
           if (!isNaN(limI) && limI >= 1 && limI <= 5) { userLimits.intentional = limI; }
           if (!isNaN(limS) && limS >= 1 && limS <= 10) { userLimits.supplier = limS; }
         }
+        if (saved && (saved.decayMode === 'STANDARD' || saved.decayMode === 'STRICT')) {
+          userDecayMode = saved.decayMode;
+        }
         var savedCustom = JSON.parse(localStorage.getItem(CUSTOM_BRANDS_KEY) || '[]');
         if (Array.isArray(savedCustom)) { customBrands = savedCustom; }
       } catch (e) {}
       document.getElementById('limitIntentional').value = userLimits.intentional;
       document.getElementById('limitSupplier').value = userLimits.supplier;
+      var decayEl = document.getElementById('decayModeSelect');
+      if (decayEl) { decayEl.value = userDecayMode; }
     }
 
     function saveLocalPrefs() {
       try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify({ weights: userWeights, limits: userLimits }));
+        localStorage.setItem(PREFS_KEY, JSON.stringify({ weights: userWeights, limits: userLimits, decayMode: userDecayMode }));
       } catch (e) {}
+    }
+
+    function onDecayModeChange(val) {
+      userDecayMode = val === 'STRICT' ? 'STRICT' : 'STANDARD';
+      saveLocalPrefs();
+      renderRadar();
+    }
+
+    function _computeAgePub(evYear, currentYear) {
+      var m = String(evYear || '').match(/(19\d{2}|20\d{2}|2100)/);
+      if (!m) { return 0; }
+      var diff = currentYear - parseInt(m[1], 10);
+      return diff > 0 ? diff : 0;
+    }
+
+    function _computeDecayPub(evYear, cat, rawDelta, recentNegCats, currentYear, mode) {
+      if (mode === 'STRICT') { return { factor: 1.0, isRecidivist: false }; }
+      var age = _computeAgePub(evYear, currentYear);
+      var base = age <= 3 ? 1.0 : (age <= 7 ? 0.6 : 0.3);
+      var isNeg = !!NEGATIVE_CATEGORIES_PUB[cat] || rawDelta < 0;
+      if (isNeg && age > 3 && recentNegCats[cat]) {
+        return { factor: 1.0, isRecidivist: true };
+      }
+      return { factor: base, isRecidivist: false };
     }
 
     function normalizeFsType(cat, isFs) {
@@ -487,42 +536,69 @@
       var items = [];
       var blacklistedGroups = {};
       var groupMinScore = {};
+      var currentYear = new Date().getFullYear();
+      var mode = userDecayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
 
       for (var i = 0; i < allBrands.length; i++) {
         var b = allBrands[i];
         var bId = String(b.Brand_ID || '').trim();
         var bEvs = eventsByBrand[bId] || [];
 
+        var recentNegCats = {};
+        for (var r1 = 0; r1 < bEvs.length; r1++) {
+          var c1 = String(bEvs[r1].Category || '').trim();
+          var d1 = parseFloat(bEvs[r1].Score_Delta);
+          if (isNaN(d1)) { d1 = 0; }
+          if ((NEGATIVE_CATEGORIES_PUB[c1] || d1 < 0) && _computeAgePub(bEvs[r1].Event_Year, currentYear) <= 3 && c1) {
+            recentNegCats[c1] = true;
+          }
+        }
+
         var score = 60;
         var fsInt = 0;
-        var fsSup = 0;
+        var fsSupAll = 0;
+        var fsSupRecent5 = 0;
+        var hasRecent5MajorNeg = false;
+        var evDetails = [];
         for (var k = 0; k < bEvs.length; k++) {
           var cat = String(bEvs[k].Category || '').trim();
           var rawDelta = parseFloat(bEvs[k].Score_Delta);
           if (isNaN(rawDelta)) { rawDelta = 0; }
+          var age = _computeAgePub(bEvs[k].Event_Year, currentYear);
           var mult = userWeights[cat] !== undefined ? userWeights[cat] : 1.0;
-          score += rawDelta * mult;
+          var decayInfo = _computeDecayPub(bEvs[k].Event_Year, cat, rawDelta, recentNegCats, currentYear, mode);
+          var eff = Math.round(rawDelta * mult * decayInfo.factor * 10) / 10;
+          score += eff;
+
           var ft = normalizeFsType(cat, bEvs[k].Is_Food_Safety);
           if (ft === 'intentional') { fsInt += 1; }
-          else if (ft === 'supplier') { fsSup += 1; }
+          else if (ft === 'supplier') {
+            fsSupAll += 1;
+            if (age <= 5) { fsSupRecent5 += 1; }
+          }
+          if (MAJOR_NEGATIVE_CATEGORIES_PUB[cat] && age <= 5) { hasRecent5MajorNeg = true; }
+          evDetails.push({ ev: bEvs[k], cat: cat, rawDelta: rawDelta, mult: mult, decay: decayInfo.factor, isRecidivist: decayInfo.isRecidivist, eff: eff });
         }
 
         var finalScore = Math.round(score);
         var redFlag = 'NORMAL';
         var redReason = '';
-        var reasons = [];
-        if (fsInt >= userLimits.intentional) {
-          reasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + userLimits.intentional + ' 次紅線）');
-        }
-        if (fsSup >= userLimits.supplier) {
-          reasons.push('食安監督不周累計 ' + fsSup + ' 次（達 ' + userLimits.supplier + ' 次紅線）');
-        }
-        if (reasons.length > 0) {
-          redFlag = 'BLACKLISTED';
-          redReason = reasons.join('；');
-        } else if (b.Red_Flag_Status === 'BLACKLISTED' && String(b.Red_Flag_Reason || '').indexOf('食安') === -1) {
-          redFlag = 'BLACKLISTED';
-          redReason = String(b.Red_Flag_Reason || '');
+        if (mode === 'STRICT') {
+          var sReasons = [];
+          if (fsInt >= userLimits.intentional) { sReasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + userLimits.intentional + ' 次紅線）'); }
+          if (fsSupAll >= userLimits.supplier) { sReasons.push('食安監督不周累計 ' + fsSupAll + ' 次（達 ' + userLimits.supplier + ' 次紅線）'); }
+          if (sReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = sReasons.join('；'); }
+        } else {
+          var aReasons = [];
+          var hReasons = [];
+          if (fsInt >= userLimits.intentional) {
+            if (hasRecent5MajorNeg) { aReasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + userLimits.intentional + ' 次紅線）'); }
+            else { hReasons.push('食安明知故意歷史累計 ' + fsInt + ' 次'); }
+          }
+          if (fsSupRecent5 >= userLimits.supplier) { aReasons.push('近 5 年食安監督不周累計 ' + fsSupRecent5 + ' 次（達 ' + userLimits.supplier + ' 次紅線）'); }
+          else if (fsSupAll >= userLimits.supplier) { hReasons.push('食安監督不周歷史累計 ' + fsSupAll + ' 次（近 5 年僅 ' + fsSupRecent5 + ' 次）'); }
+          if (aReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = aReasons.join('；'); }
+          else if (hReasons.length > 0) { redFlag = 'PROBATION'; redReason = '留校察看：' + hReasons.join('；') + '，但近 5 年無達標重大紅線紀錄，持續觀察'; }
         }
 
         var g = String(b.Parent_Group || '').trim();
@@ -538,8 +614,9 @@
         items.push({
           raw: b,
           events: bEvs,
+          evDetails: evDetails,
           score: finalScore,
-          fsCount: fsInt + fsSup,
+          fsCount: fsInt + fsSupAll,
           redFlag: redFlag,
           redReason: redReason,
           parentGroup: g
@@ -580,7 +657,7 @@
         var it = state.items[i];
         if (it.raw._isSimulated) { continue; }
         if (it.redFlag === 'BLACKLISTED') { blCount += 1; }
-        else if (!state.blacklistedGroups[it.parentGroup] && it.score > 60) { brightCount += 1; }
+        else if (it.redFlag !== 'PROBATION' && !state.blacklistedGroups[it.parentGroup] && it.score > 60) { brightCount += 1; }
       }
       var cards = [
         { label: '示範品牌數', val: state.items.length },
@@ -616,8 +693,9 @@
 
         if (catFilter && String(b.Category || '') !== catFilter) { continue; }
         if (groupFilter === 'blacklisted' && !isBl) { continue; }
-        if (groupFilter === 'low' && (isBl || b._isSimulated || it.score >= 55)) { continue; }
-        if (groupFilter === 'bright' && (isBl || b._isSimulated || isTainted || it.score <= 60)) { continue; }
+        if (groupFilter === 'probation' && it.redFlag !== 'PROBATION') { continue; }
+        if (groupFilter === 'low' && (isBl || it.redFlag === 'PROBATION' || b._isSimulated || it.score >= 40)) { continue; }
+        if (groupFilter === 'bright' && (isBl || it.redFlag === 'PROBATION' || b._isSimulated || isTainted || it.score <= 60)) { continue; }
         if (kw) {
           var hay = (String(b.Brand_Name || '') + ' ' + String(b.Parent_Group || '') + ' ' + String(b.Affiliates || '')).toLowerCase();
           var matched = hay.indexOf(kw) !== -1;
@@ -660,10 +738,13 @@
         } else if (isBlRow) {
           cardClass += ' blacklisted';
           badges += '<span class="badge badge-danger">🚫 黑名單</span>';
+        } else if (item.redFlag === 'PROBATION') {
+          cardClass += ' low';
+          badges += '<span class="badge badge-warn">🟡 留校察看（PROBATION）</span>';
         } else if (!isTaintedRow && item.score > 60) {
           cardClass += ' bright';
           badges += '<span class="badge badge-good">✨ 超亮名單</span>';
-        } else if (item.score < 55) {
+        } else if (item.score < 40) {
           cardClass += ' low';
           badges += '<span class="badge badge-warn">⚠️ 低分警戒</span>';
         }
@@ -681,6 +762,8 @@
 
         if (isBlRow) {
           html += '<div class="affiliates-box"><b>紅線原因：</b>' + escHtml(item.redReason) + '<br><b>連帶避雷子公司／旗下品牌：</b>' + escHtml(br.Affiliates || '無') + '</div>';
+        } else if (item.redFlag === 'PROBATION') {
+          html += '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:#92400e;font-size:13px;"><b>🟡 留校察看說明：</b>' + escHtml(item.redReason) + '</div>';
         } else if (br.Affiliates) {
           html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
         }
@@ -690,25 +773,22 @@
 
         if (isOpen) {
           html += '<div class="timeline">';
-          if (item.events.length === 0) {
+          if (!item.evDetails || item.evDetails.length === 0) {
             var emptyNote = br._isSimulated
               ? '此為本地模擬新增品牌；在你的私人正式版中，隔天 08:23 GitHub Actions 會自動呼叫 AI 補齊母集團／關鍵字／語系並完成歷史事件回補！'
               : '尚無符合計分門檻之事件紀錄（維持基準分 60；可藉此區分「安靜少新聞」與「高曝光正負抵銷」）。';
             html += '<div style="font-size:13px;color:var(--muted);">' + escHtml(emptyNote) + '</div>';
           } else {
-            for (var ei = 0; ei < item.events.length; ei++) {
-              var ev = item.events[ei];
-              var evCat = String(ev.Category || '').trim();
-              var rawDelta = parseFloat(ev.Score_Delta);
-              if (isNaN(rawDelta)) { rawDelta = 0; }
-              var mult = userWeights[evCat] !== undefined ? userWeights[evCat] : 1.0;
-              var eff = Math.round(rawDelta * mult * 10) / 10;
-              var signRaw = rawDelta >= 0 ? ('+' + rawDelta) : String(rawDelta);
-              var signEff = eff >= 0 ? ('+' + eff) : String(eff);
+            for (var ei = 0; ei < item.evDetails.length; ei++) {
+              var det = item.evDetails[ei];
+              var ev = det.ev;
+              var signRaw = det.rawDelta >= 0 ? ('+' + det.rawDelta) : String(det.rawDelta);
+              var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
+              var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
               var url = safeUrl(ev.Source_URL);
               var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
               html += '<div class="event-item">';
-              html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(evCat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(mult) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
+              html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）</div>';
               html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
               html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
               html += '</div>';

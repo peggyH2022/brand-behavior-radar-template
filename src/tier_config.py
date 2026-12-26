@@ -16,6 +16,7 @@ class TierProfile:
     backfill_max_events: int
     rate_limit_backoff_sec: float
     max_api_calls_per_run: int
+    deep_backfill: bool = False
 
 
 FREE_PROFILE = TierProfile(
@@ -31,6 +32,7 @@ FREE_PROFILE = TierProfile(
     backfill_max_events=3,
     rate_limit_backoff_sec=4.0,
     max_api_calls_per_run=15,
+    deep_backfill=False,
 )
 
 PRO_PROFILE = TierProfile(
@@ -46,6 +48,7 @@ PRO_PROFILE = TierProfile(
     backfill_max_events=5,
     rate_limit_backoff_sec=2.0,
     max_api_calls_per_run=40,
+    deep_backfill=True,
 )
 
 VALID_TIER_MODES = ("FREE", "PRO", "AUTO")

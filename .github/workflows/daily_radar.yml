@@ -48,6 +48,7 @@ jobs:
         env:
           RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'daily' }}
           TIER_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.tier_mode != 'inherit' && inputs.tier_mode || vars.TIER_MODE || 'FREE' }}
+          TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
           # 公開模板預設關閉寄信（免設定 Gmail 即可直接跑）；想收信請設 Variable ENABLE_EMAIL=true 並填 Gmail Secrets
           ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -94,7 +94,11 @@ def run_daily():
                 time.sleep(tier.profile.call_interval_sec)
             target_total = min(tier.profile.max_backfill_per_run, len(pending))
             print(f"[Daily] 回補歷史事件 ({idx + 1}/{target_total}) [{tier.profile.name}]: {brand['Brand_Name']}")
-            news = fetch_backfill_news(brand, max_items_per_query=tier.profile.backfill_max_items_per_query)
+            news = fetch_backfill_news(
+                brand,
+                max_items_per_query=tier.profile.backfill_max_items_per_query,
+                deep_backfill=tier.profile.deep_backfill,
+            )
             brand_evs = [e for e in events if e.get("Brand_ID") == brand["Brand_ID"]]
             try:
                 tier.record_api_call()
