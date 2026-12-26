@@ -108,6 +108,38 @@
       font-weight: 600;
       font-size: 11px;
     }
+    .legend-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1.5px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+      transition: transform 0.1s, box-shadow 0.12s, opacity 0.12s;
+    }
+    .legend-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    }
+    .legend-btn.active-legend {
+      box-shadow: 0 0 0 2.5px rgba(37, 99, 235, 0.5);
+      border-color: var(--primary);
+    }
+    .legend-btn.chip-green { background: #dcfce7; color: #166534; border-color: #86efac; }
+    .legend-btn.chip-white { background: #ffffff; color: #1e293b; border-color: #cbd5e1; }
+    .legend-btn.chip-red { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    .legend-btn.chip-probation { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+    .legend-btn.chip-black { background: #111827; color: #ffffff; border-color: #111827; }
+    .legend-btn.chip-all { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+    .legend-cnt {
+      font-size: 11px;
+      opacity: 0.85;
+    }
     .chip-wall {
       display: flex;
       flex-wrap: wrap;
@@ -292,6 +324,59 @@
       color: var(--muted);
       margin-top: -6px;
     }
+    .weight-group {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .weight-group-head {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px;
+      background: #f8fafc;
+      border: none;
+      cursor: pointer;
+      text-align: left;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .weight-group-head:hover {
+      background: #f1f5f9;
+    }
+    .weight-group-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .weight-sum-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .weight-sum-pill.customized {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+    .weight-group-body {
+      padding: 4px 14px 10px;
+      border-top: 1px solid var(--border);
+    }
+    .weight-group-body .weight-row:last-child {
+      border-bottom: none;
+    }
     .form-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -403,6 +488,13 @@
             <b>🚨 現行紅線與防洗白規則：</b>食安-明知故意不分年份累計 <b>2 次</b>｜食安-監督不周與隱私-資安疏失各為近 5 年累計 <b>5 次</b>｜單一品牌同年度正面加分上限 <b>+25 分</b>（負面不設上限）；純被害迅速補救、供應鏈受波及委託品牌、高層-爭議言論均<b>不觸發紅線</b>。
           </div>
         </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;color:var(--muted);">📂 依主大項分類調整細項權重（點擊大項展開／收合）</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:12px;" onclick="toggleAllWeightGroups(true)">全部展開</button>
+            <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:12px;" onclick="toggleAllWeightGroups(false)">全部收合</button>
+          </div>
+        </div>
         <div id="weightsList"></div>
         <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
           <button class="btn btn-primary" id="saveWeightsBtn" onclick="saveWeights()">儲存並重算試算表</button>
@@ -507,6 +599,8 @@
     var expandedBrands = {};
     var parsedImportCandidates = [];
     var activeStatView = 'all';
+    var activeColorFilter = 'all';
+    var expandedWeightGroups = {};
     var selectedChipBrandId = '';
     var selectedUnlistedKey = '';
     var activeUnlistedGroup = null;
@@ -1147,6 +1241,7 @@
 
     function onStatClick(viewKey) {
       activeStatView = viewKey;
+      activeColorFilter = 'all';
       if (viewKey === 'unlisted') {
         selectedUnlistedKey = '';
         switchTab('unlisted');
@@ -1290,8 +1385,36 @@
       return html;
     }
 
+    function setColorFilter(colorKey) {
+      if (colorKey === 'all') {
+        activeStatView = 'all';
+        activeColorFilter = 'all';
+      } else if (activeColorFilter === colorKey && activeStatView === 'all') {
+        activeColorFilter = 'all';
+      } else {
+        activeStatView = 'all';
+        activeColorFilter = colorKey;
+      }
+      renderRadar();
+    }
+
     function renderChipWall(state) {
       var viewMode = (activeStatView === 'blacklisted' || activeStatView === 'bright') ? activeStatView : 'all';
+      var colorCounts = {
+        all: state.items.length,
+        'chip-green': 0,
+        'chip-white': 0,
+        'chip-red': 0,
+        'chip-probation': 0,
+        'chip-black': 0
+      };
+      for (var ci = 0; ci < state.items.length; ci++) {
+        var cCls = _getChipColorClass(state.items[ci]);
+        if (colorCounts[cCls] !== undefined) {
+          colorCounts[cCls] += 1;
+        }
+      }
+
       var list = [];
       for (var i = 0; i < state.items.length; i++) {
         var it = state.items[i];
@@ -1305,6 +1428,9 @@
         if (viewMode === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isStrongTainted || it.score <= 60)) {
           continue;
         }
+        if (viewMode === 'all' && activeColorFilter !== 'all' && _getChipColorClass(it) !== activeColorFilter) {
+          continue;
+        }
         list.push(it);
       }
 
@@ -1316,21 +1442,41 @@
         return String(a.raw.Brand_Name || '').localeCompare(String(b.raw.Brand_Name || ''), 'zh-Hant');
       });
 
+      var colorLabels = {
+        'chip-green': '🟢 綠 >70 品牌總覽',
+        'chip-white': '⚪ 白 40~70 品牌總覽',
+        'chip-red': '🔴 紅 <40 品牌總覽',
+        'chip-probation': '🟡 留校察看品牌總覽',
+        'chip-black': '🚫 黑名單品牌總覽'
+      };
       var titleText = '🏷️ 全部監督品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
       if (viewMode === 'blacklisted') {
         titleText = '🚫 黑名單品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
       } else if (viewMode === 'bright') {
         titleText = '✨ 超亮候選品牌總覽（含集團連坐過濾、由分數高至低，共 ' + list.length + ' 家）';
+      } else if (activeColorFilter !== 'all' && colorLabels[activeColorFilter]) {
+        titleText = colorLabels[activeColorFilter] + '（由分數高至低，共 ' + list.length + ' 家）';
       }
+
+      var legendItems = [
+        { key: 'all', cls: 'chip-all', label: '全品牌', cnt: colorCounts.all },
+        { key: 'chip-green', cls: 'chip-green', label: '綠 >70', cnt: colorCounts['chip-green'] },
+        { key: 'chip-white', cls: 'chip-white', label: '白 40~70', cnt: colorCounts['chip-white'] },
+        { key: 'chip-red', cls: 'chip-red', label: '紅 <40', cnt: colorCounts['chip-red'] },
+        { key: 'chip-probation', cls: 'chip-probation', label: '🟡 留校察看', cnt: colorCounts['chip-probation'] },
+        { key: 'chip-black', cls: 'chip-black', label: '黑名單', cnt: colorCounts['chip-black'] }
+      ];
 
       var html = '<div class="chip-wall-header">';
       html += '<div style="font-weight:700;font-size:15px;">' + escHtml(titleText) + '</div>';
       html += '<div class="chip-legend">';
-      html += '<span class="legend-dot chip-green">綠 &gt;70</span>';
-      html += '<span class="legend-dot chip-white" style="border:1px solid #cbd5e1;">白 40~70</span>';
-      html += '<span class="legend-dot chip-red">紅 &lt;40</span>';
-      html += '<span class="legend-dot chip-probation">🟡 留校察看</span>';
-      html += '<span class="legend-dot chip-black">黑名單</span>';
+      for (var li = 0; li < legendItems.length; li++) {
+        var lg = legendItems[li];
+        var isActiveLg = (viewMode === 'all' && activeColorFilter === lg.key);
+        html += '<button type="button" class="legend-btn ' + lg.cls + (isActiveLg ? ' active-legend' : '') + '" onclick="setColorFilter(\'' + lg.key + '\')">';
+        html += '<span>' + escHtml(lg.label) + '</span><span class="legend-cnt">(' + escHtml(lg.cnt) + ')</span>';
+        html += '</button>';
+      }
       html += '</div></div>';
 
       if (list.length === 0) {
@@ -1460,24 +1606,126 @@
       document.getElementById('brandList').innerHTML = html;
     }
 
+    var WEIGHT_GROUP_DEFS = [
+      { key: 'food', title: '🍽️ 食安把關', cats: ['食安-明知故意', '食安-監督不周'] },
+      { key: 'privacy', title: '🔐 隱私與資安', cats: ['隱私-故意盜賣', '隱私-資安疏失'] },
+      { key: 'exec', title: '👔 高層道德與治理', cats: ['高層-詐欺與盜用', '高層-重大犯罪與包庇', '高層-打壓與濫訴', '高層-性騷與霸凌', '高層-爭議言論'] },
+      { key: 'conduct', title: '⚖️ 誠信、環境與勞資', cats: ['誠信-行銷與標示', '環境破壞', '危機處理負面', '勞資'] },
+      { key: 'positive', title: '🌟 正面行為與危機處理', cats: ['對客戶好', '危機處理正面', '自願環保', '公益回饋'] }
+    ];
+
+    function _buildWeightGroups() {
+      var rowByCat = {};
+      var allRows = (rawData && rawData.weights) ? rawData.weights : [];
+      for (var i = 0; i < allRows.length; i++) {
+        var c = String(allRows[i].Category || '').trim();
+        if (c) {
+          rowByCat[c] = allRows[i];
+        }
+      }
+      var assigned = {};
+      var groups = [];
+      for (var g = 0; g < WEIGHT_GROUP_DEFS.length; g++) {
+        var def = WEIGHT_GROUP_DEFS[g];
+        var gRows = [];
+        for (var k = 0; k < def.cats.length; k++) {
+          var cname = def.cats[k];
+          if (rowByCat[cname]) {
+            gRows.push(rowByCat[cname]);
+            assigned[cname] = true;
+          }
+        }
+        if (gRows.length > 0) {
+          groups.push({ key: def.key, title: def.title, rows: gRows });
+        }
+      }
+      var legacyRows = [];
+      for (var r = 0; r < allRows.length; r++) {
+        var rc = String(allRows[r].Category || '').trim();
+        if (rc && !assigned[rc]) {
+          legacyRows.push(allRows[r]);
+        }
+      }
+      if (legacyRows.length > 0) {
+        groups.push({ key: 'legacy', title: '🗂️ 舊版相容類別', rows: legacyRows });
+      }
+      return groups;
+    }
+
+    function _formatWeightGroupSummary(rows) {
+      var minV = null;
+      var maxV = null;
+      var customized = false;
+      for (var i = 0; i < rows.length; i++) {
+        var cat = String(rows[i].Category || '').trim();
+        var v = previewWeights[cat] !== undefined ? previewWeights[cat] : 1.0;
+        if (minV === null || v < minV) { minV = v; }
+        if (maxV === null || v > maxV) { maxV = v; }
+        if (Math.abs(v - 1.0) > 0.001) { customized = true; }
+      }
+      if (!customized) {
+        return { text: '全 1.0×', customized: false };
+      }
+      if (Math.abs(minV - maxV) < 0.001) {
+        return { text: '自訂全 ' + minV.toFixed(1) + '×', customized: true };
+      }
+      return { text: '自訂 ' + minV.toFixed(1) + '× ~ ' + maxV.toFixed(1) + '×', customized: true };
+    }
+
+    function toggleWeightGroup(groupKey) {
+      expandedWeightGroups[groupKey] = !expandedWeightGroups[groupKey];
+      renderWeights();
+    }
+
+    function toggleAllWeightGroups(openFlag) {
+      var groups = _buildWeightGroups();
+      for (var i = 0; i < groups.length; i++) {
+        expandedWeightGroups[groups[i].key] = !!openFlag;
+      }
+      renderWeights();
+    }
+
     function renderWeights() {
       var listEl = document.getElementById('weightsList');
+      var groups = _buildWeightGroups();
       var html = '';
-      for (var i = 0; i < rawData.weights.length; i++) {
-        var row = rawData.weights[i];
-        var cat = String(row.Category || '').trim();
-        var val = previewWeights[cat] !== undefined ? previewWeights[cat] : 1.0;
-        html += '<div class="weight-row">';
-        html += '<div><b>' + escHtml(cat) + '</b></div>';
-        html += '<input type="range" min="0" max="3" step="0.1" value="' + escHtml(val) + '" oninput="onWeightSlide(\'' + escHtml(cat) + '\', this.value, \'wval_' + i + '\')">';
-        html += '<div style="text-align:right;font-weight:700;" id="wval_' + i + '">' + escHtml(val.toFixed(1)) + '×</div>';
-        html += '<div class="weight-note">' + escHtml(row.Note || '') + '</div>';
+      var sliderIdx = 0;
+
+      for (var g = 0; g < groups.length; g++) {
+        var grp = groups[g];
+        var isOpen = !!expandedWeightGroups[grp.key];
+        var sumInfo = _formatWeightGroupSummary(grp.rows);
+        html += '<div class="weight-group">';
+        html += '<button type="button" class="weight-group-head" onclick="toggleWeightGroup(\'' + escHtml(grp.key) + '\')">';
+        html += '<span>' + (isOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + '</span>';
+        html += '<span class="weight-group-meta">';
+        html += '<span>' + escHtml(grp.rows.length) + ' 項</span>';
+        html += '<span class="weight-sum-pill' + (sumInfo.customized ? ' customized' : '') + '" id="wgrp_sum_' + escHtml(grp.key) + '">' + escHtml(sumInfo.text) + '</span>';
+        html += '</span></button>';
+
+        if (isOpen) {
+          html += '<div class="weight-group-body">';
+          for (var i = 0; i < grp.rows.length; i++) {
+            var row = grp.rows[i];
+            var cat = String(row.Category || '').trim();
+            var val = previewWeights[cat] !== undefined ? previewWeights[cat] : 1.0;
+            var sId = 'wval_' + sliderIdx;
+            sliderIdx += 1;
+            html += '<div class="weight-row">';
+            html += '<div><b>' + escHtml(cat) + '</b></div>';
+            html += '<input type="range" min="0" max="3" step="0.1" value="' + escHtml(val) + '" oninput="onWeightSlide(\'' + escHtml(cat) + '\', this.value, \'' + sId + '\', \'' + escHtml(grp.key) + '\')">';
+            html += '<div style="text-align:right;font-weight:700;" id="' + sId + '">' + escHtml(val.toFixed(1)) + '×</div>';
+            html += '<div class="weight-note">' + escHtml(row.Note || '') + '</div>';
+            html += '</div>';
+          }
+          html += '</div>';
+        }
         html += '</div>';
       }
       listEl.innerHTML = html;
     }
 
-    function onWeightSlide(cat, valStr, labelId) {
+    function onWeightSlide(cat, valStr, labelId, groupKey) {
       var num = parseFloat(valStr);
       if (isNaN(num)) {
         num = 1.0;
@@ -1486,6 +1734,20 @@
       var lbl = document.getElementById(labelId);
       if (lbl) {
         lbl.textContent = num.toFixed(1) + '×';
+      }
+      if (groupKey) {
+        var groups = _buildWeightGroups();
+        for (var g = 0; g < groups.length; g++) {
+          if (groups[g].key === groupKey) {
+            var sumInfo = _formatWeightGroupSummary(groups[g].rows);
+            var sumEl = document.getElementById('wgrp_sum_' + groupKey);
+            if (sumEl) {
+              sumEl.textContent = sumInfo.text;
+              sumEl.className = 'weight-sum-pill' + (sumInfo.customized ? ' customized' : '');
+            }
+            break;
+          }
+        }
       }
       renderRadar();
     }

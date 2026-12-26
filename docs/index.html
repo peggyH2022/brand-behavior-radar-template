@@ -216,6 +216,35 @@
       border-bottom: 1px solid #f1f5f9;
     }
     .weight-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -6px; }
+    .weight-group {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .weight-group-head {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px;
+      background: #f8fafc;
+      border: none;
+      cursor: pointer;
+      text-align: left;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .weight-group-head:hover { background: #f1f5f9; }
+    .weight-group-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .weight-sum-pill { padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 11px; font-weight: 700; }
+    .weight-sum-pill.customized { background: #dbeafe; color: #1d4ed8; }
+    .weight-group-body { padding: 4px 14px 10px; border-top: 1px solid var(--border); }
+    .weight-group-body .weight-row:last-child { border-bottom: none; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
     .form-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
     .form-field input, .form-field select { width: 100%; }
@@ -334,6 +363,13 @@
           </div>
         </div>
 
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;color:var(--muted);">📂 依主大項分類調整細項權重（點擊大項展開／收合）</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:12px;" onclick="toggleAllWeightGroups(true)">全部展開</button>
+            <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:12px;" onclick="toggleAllWeightGroups(false)">全部收合</button>
+          </div>
+        </div>
         <div id="weightsList"></div>
         <div style="margin-top:14px;">
           <button class="btn btn-outline" onclick="resetValues()">還原預設價值觀與紅線</button>
@@ -419,6 +455,7 @@
     var userDecayMode = 'STANDARD';
     var customBrands = [];
     var expandedBrands = {};
+    var expandedWeightGroups = {};
 
     var ANNUAL_POSITIVE_CAP_PUB = 25;
     var POSITIVE_CATEGORIES_PUB = {
@@ -1018,27 +1055,113 @@
       document.getElementById('brandList').innerHTML = html;
     }
 
-    function renderWeights() {
-      var html = '';
+    var WEIGHT_GROUP_DEFS_PUB = [
+      { key: 'food', title: '🍽️ 食安把關', cats: ['食安-明知故意', '食安-監督不周'] },
+      { key: 'privacy', title: '🔐 隱私與資安', cats: ['隱私-故意盜賣', '隱私-資安疏失'] },
+      { key: 'exec', title: '👔 高層道德與治理', cats: ['高層-詐欺與盜用', '高層-重大犯罪與包庇', '高層-打壓與濫訴', '高層-性騷與霸凌', '高層-爭議言論'] },
+      { key: 'conduct', title: '⚖️ 誠信、環境與勞資', cats: ['誠信-行銷與標示', '環境破壞', '危機處理負面', '勞資'] },
+      { key: 'positive', title: '🌟 正面行為與危機處理', cats: ['對客戶好', '危機處理正面', '自願環保', '公益回饋'] }
+    ];
+
+    function _buildWeightGroupsPub() {
+      var byCat = {};
       for (var i = 0; i < DEFAULT_WEIGHT_DEFS.length; i++) {
-        var row = DEFAULT_WEIGHT_DEFS[i];
-        var val = userWeights[row.Category] !== undefined ? userWeights[row.Category] : 1.0;
-        html += '<div class="weight-row">';
-        html += '<div><b>' + escHtml(row.Category) + '</b></div>';
-        html += '<input type="range" min="0" max="3" step="0.1" value="' + escHtml(val) + '" oninput="onWeightSlide(\'' + escHtml(row.Category) + '\', this.value, \'wval_' + i + '\')">';
-        html += '<div style="text-align:right;font-weight:700;" id="wval_' + i + '">' + escHtml(val.toFixed(1)) + '×</div>';
-        html += '<div class="weight-note">' + escHtml(row.Note) + '</div>';
+        byCat[DEFAULT_WEIGHT_DEFS[i].Category] = DEFAULT_WEIGHT_DEFS[i];
+      }
+      var groups = [];
+      for (var g = 0; g < WEIGHT_GROUP_DEFS_PUB.length; g++) {
+        var def = WEIGHT_GROUP_DEFS_PUB[g];
+        var rows = [];
+        for (var k = 0; k < def.cats.length; k++) {
+          if (byCat[def.cats[k]]) { rows.push(byCat[def.cats[k]]); }
+        }
+        if (rows.length > 0) { groups.push({ key: def.key, title: def.title, rows: rows }); }
+      }
+      return groups;
+    }
+
+    function _formatWeightGroupSummaryPub(rows) {
+      var minV = null;
+      var maxV = null;
+      var customized = false;
+      for (var i = 0; i < rows.length; i++) {
+        var v = userWeights[rows[i].Category] !== undefined ? userWeights[rows[i].Category] : 1.0;
+        if (minV === null || v < minV) { minV = v; }
+        if (maxV === null || v > maxV) { maxV = v; }
+        if (Math.abs(v - 1.0) > 0.001) { customized = true; }
+      }
+      if (!customized) { return { text: '全 1.0×', customized: false }; }
+      if (Math.abs(minV - maxV) < 0.001) { return { text: '自訂全 ' + minV.toFixed(1) + '×', customized: true }; }
+      return { text: '自訂 ' + minV.toFixed(1) + '× ~ ' + maxV.toFixed(1) + '×', customized: true };
+    }
+
+    function toggleWeightGroup(groupKey) {
+      expandedWeightGroups[groupKey] = !expandedWeightGroups[groupKey];
+      renderWeights();
+    }
+
+    function toggleAllWeightGroups(openFlag) {
+      var groups = _buildWeightGroupsPub();
+      for (var i = 0; i < groups.length; i++) {
+        expandedWeightGroups[groups[i].key] = !!openFlag;
+      }
+      renderWeights();
+    }
+
+    function renderWeights() {
+      var groups = _buildWeightGroupsPub();
+      var html = '';
+      var sIdx = 0;
+      for (var g = 0; g < groups.length; g++) {
+        var grp = groups[g];
+        var isOpen = !!expandedWeightGroups[grp.key];
+        var sumInfo = _formatWeightGroupSummaryPub(grp.rows);
+        html += '<div class="weight-group">';
+        html += '<button type="button" class="weight-group-head" onclick="toggleWeightGroup(\'' + escHtml(grp.key) + '\')">';
+        html += '<span>' + (isOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + '</span>';
+        html += '<span class="weight-group-meta"><span>' + escHtml(grp.rows.length) + ' 項</span>';
+        html += '<span class="weight-sum-pill' + (sumInfo.customized ? ' customized' : '') + '" id="wgrp_sum_' + escHtml(grp.key) + '">' + escHtml(sumInfo.text) + '</span></span></button>';
+        if (isOpen) {
+          html += '<div class="weight-group-body">';
+          for (var i = 0; i < grp.rows.length; i++) {
+            var row = grp.rows[i];
+            var val = userWeights[row.Category] !== undefined ? userWeights[row.Category] : 1.0;
+            var lblId = 'wval_' + sIdx;
+            sIdx += 1;
+            html += '<div class="weight-row">';
+            html += '<div><b>' + escHtml(row.Category) + '</b></div>';
+            html += '<input type="range" min="0" max="3" step="0.1" value="' + escHtml(val) + '" oninput="onWeightSlide(\'' + escHtml(row.Category) + '\', this.value, \'' + lblId + '\', \'' + escHtml(grp.key) + '\')">';
+            html += '<div style="text-align:right;font-weight:700;" id="' + lblId + '">' + escHtml(val.toFixed(1)) + '×</div>';
+            html += '<div class="weight-note">' + escHtml(row.Note) + '</div>';
+            html += '</div>';
+          }
+          html += '</div>';
+        }
         html += '</div>';
       }
       document.getElementById('weightsList').innerHTML = html;
     }
 
-    function onWeightSlide(cat, valStr, labelId) {
+    function onWeightSlide(cat, valStr, labelId, groupKey) {
       var n = parseFloat(valStr);
       if (isNaN(n)) { n = 1.0; }
       userWeights[cat] = n;
       var lbl = document.getElementById(labelId);
       if (lbl) { lbl.textContent = n.toFixed(1) + '×'; }
+      if (groupKey) {
+        var groups = _buildWeightGroupsPub();
+        for (var g = 0; g < groups.length; g++) {
+          if (groups[g].key === groupKey) {
+            var sumInfo = _formatWeightGroupSummaryPub(groups[g].rows);
+            var sumEl = document.getElementById('wgrp_sum_' + groupKey);
+            if (sumEl) {
+              sumEl.textContent = sumInfo.text;
+              sumEl.className = 'weight-sum-pill' + (sumInfo.customized ? ' customized' : '');
+            }
+            break;
+          }
+        }
+      }
       saveLocalPrefs();
       renderRadar();
     }
