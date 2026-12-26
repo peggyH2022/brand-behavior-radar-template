@@ -8,6 +8,7 @@ TZ_TAIPEI = timezone(timedelta(hours=8))
 BASE_SCORE = 60.0
 FOOD_SAFETY_INTENTIONAL_LIMIT = 2
 FOOD_SAFETY_SUPPLIER_LIMIT = 5
+PRIVACY_NEGLIGENCE_LIMIT = 5
 RECIDIVISM_WINDOW_YEARS = 3
 PROBATION_WINDOW_YEARS = 5
 
@@ -17,6 +18,8 @@ NEGATIVE_CATEGORIES = {
     "食安-明知故意",
     "食安-監督不周",
     "食安健康",
+    "隱私-故意盜賣",
+    "隱私-資安疏失",
     "隱私詐欺",
     "環境破壞",
     "高層-詐欺與盜用",
@@ -36,6 +39,8 @@ MAJOR_NEGATIVE_CATEGORIES = {
     "食安-明知故意",
     "食安-監督不周",
     "食安健康",
+    "隱私-故意盜賣",
+    "隱私-資安疏失",
     "隱私詐欺",
     "環境破壞",
     "高層-詐欺與盜用",
@@ -76,11 +81,15 @@ def compute_event_age(event_year: Any, current_year: int) -> int:
 
 def normalize_food_safety_type(category: str, is_food_safety: Any) -> str:
     cat = str(category or "").strip()
-    if "明知" in cat or "故意" in cat:
-        return "intentional"
-    if "監督" in cat or "供應商" in cat or "食安" in cat:
+    if "食安" in cat:
+        if "明知" in cat or "故意" in cat:
+            return "intentional"
         return "supplier"
+    if cat in ("隱私-故意盜賣", "隱私-資安疏失", "隱私詐欺"):
+        return ""
     if str(is_food_safety).strip().upper() == "TRUE" or is_food_safety is True:
+        if "明知" in cat or "故意" in cat:
+            return "intentional"
         return "supplier"
     return ""
 
@@ -157,6 +166,8 @@ def evaluate_brand_events(
     fs_intentional_all = 0
     fs_supplier_all = 0
     fs_supplier_recent5 = 0
+    privacy_neg_all = 0
+    privacy_neg_recent5 = 0
     has_recent5_major_neg = False
     has_any_major_neg = False
     event_details: List[Dict[str, Any]] = []
@@ -185,6 +196,11 @@ def evaluate_brand_events(
             fs_supplier_all += 1
             if age <= PROBATION_WINDOW_YEARS:
                 fs_supplier_recent5 += 1
+
+        if cat == "隱私-資安疏失":
+            privacy_neg_all += 1
+            if age <= PROBATION_WINDOW_YEARS:
+                privacy_neg_recent5 += 1
 
         if cat in MAJOR_NEGATIVE_CATEGORIES:
             has_any_major_neg = True
@@ -220,6 +236,8 @@ def evaluate_brand_events(
             reasons.append(f"食安明知故意累計 {fs_intentional_all} 次（達 {FOOD_SAFETY_INTENTIONAL_LIMIT} 次紅線）")
         if fs_supplier_all >= FOOD_SAFETY_SUPPLIER_LIMIT:
             reasons.append(f"食安監督不周累計 {fs_supplier_all} 次（達 {FOOD_SAFETY_SUPPLIER_LIMIT} 次紅線）")
+        if privacy_neg_all >= PRIVACY_NEGLIGENCE_LIMIT:
+            reasons.append(f"隱私資安疏失累計 {privacy_neg_all} 次（達 {PRIVACY_NEGLIGENCE_LIMIT} 次紅線）")
         if reasons:
             red_flag = "BLACKLISTED"
             red_reason = "；".join(reasons)
@@ -244,6 +262,13 @@ def evaluate_brand_events(
         elif fs_supplier_all >= FOOD_SAFETY_SUPPLIER_LIMIT:
             historical_reasons.append(
                 f"食安監督不周歷史累計 {fs_supplier_all} 次（近 {PROBATION_WINDOW_YEARS} 年僅 {fs_supplier_recent5} 次）"
+            )
+
+        if privacy_neg_recent5 >= PRIVACY_NEGLIGENCE_LIMIT:
+            active_reasons.append(f"近 {PROBATION_WINDOW_YEARS} 年隱私資安疏失累計 {privacy_neg_recent5} 次（達 {PRIVACY_NEGLIGENCE_LIMIT} 次紅線）")
+        elif privacy_neg_all >= PRIVACY_NEGLIGENCE_LIMIT:
+            historical_reasons.append(
+                f"隱私資安疏失歷史累計 {privacy_neg_all} 次（近 {PROBATION_WINDOW_YEARS} 年僅 {privacy_neg_recent5} 次）"
             )
 
         manual_team_change = "換團隊" in existing_reason
@@ -272,6 +297,8 @@ def evaluate_brand_events(
         "fs_intentional_all": fs_intentional_all,
         "fs_supplier_all": fs_supplier_all,
         "fs_supplier_recent5": fs_supplier_recent5,
+        "privacy_neg_all": privacy_neg_all,
+        "privacy_neg_recent5": privacy_neg_recent5,
         "red_flag": red_flag,
         "red_reason": red_reason,
         "decay_mode": mode,

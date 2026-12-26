@@ -258,8 +258,8 @@
           0～3 年 1.0x、4～7 年 0.6x、超過 7 年 0.3x；若負面類別於近 3 年內再犯，同類舊案強制回 1.0x 不打折！
         </div>
         <div class="phil-item">
-          <b>2. 食安三分類 ＋ 留校察看（PROBATION）</b>
-          明知故意 2 次（不分年份）、監督不周近 5 年內 5 次觸發黑名單；曾觸紅線但近 5 年無重大負面轉為「留校察看」；主動召回反給正面小加分（+3~+8）。
+          <b>2. 食安與隱私資安分級 ＋ 留校察看（PROBATION）</b>
+          食安明知故意 2 次（不分年份）、食安監督不周與隱私資安疏失各為近 5 年內 5 次觸發黑名單；主動召回、純被害迅速補救或供應鏈受波及委託品牌不計紅線，反依態度給予正面加分（+3~+8）。
         </div>
         <div class="phil-item">
           <b>3. 對客戶好 ≫ 公益，法規合規不計分</b>
@@ -328,6 +328,10 @@
             <label for="limitSupplier">🚫 食安「監督不周」紅線次數（普世模式為近 5 年內，預設 5 次）</label>
             <input id="limitSupplier" type="number" min="1" max="10" step="1" value="5" oninput="onLimitChange()">
           </div>
+          <div class="form-field">
+            <label for="limitPrivacy">🚫 隱私「資安疏失」紅線次數（普世模式為近 5 年內，預設 5 次）</label>
+            <input id="limitPrivacy" type="number" min="1" max="10" step="1" value="5" oninput="onLimitChange()">
+          </div>
         </div>
 
         <div id="weightsList"></div>
@@ -391,7 +395,8 @@
     var DEFAULT_WEIGHT_DEFS = [
       { Category: '食安-明知故意', Multiplier: 1.0, Note: '明知有問題仍出貨/改標；不分年份累計達 2 次觸發紅線' },
       { Category: '食安-監督不周', Multiplier: 1.0, Note: '誤用黑心供應商原料/把關不周；近 5 年累計達 5 次觸發黑名單' },
-      { Category: '隱私詐欺', Multiplier: 1.0, Note: '未經同意盜用個資、演算法操控、定價詐欺' },
+      { Category: '隱私-故意盜賣', Multiplier: 1.0, Note: '主動販售/未經同意盜用個資、演算法惡意操控、定價詐欺（累犯無悔改可觸發紅線）' },
+      { Category: '隱私-資安疏失', Multiplier: 1.0, Note: '基本防護疏失或隱匿拖延通報致外洩（近 5 年累計達 5 次觸發紅線；純被害主動補救或受波及委託品牌不計入）' },
       { Category: '環境破壞', Multiplier: 1.0, Note: '偷排廢水廢氣、有害污染' },
       { Category: '高層-詐欺與盜用', Multiplier: 1.0, Note: '盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）' },
       { Category: '高層-重大犯罪與包庇', Multiplier: 1.0, Note: '賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）' },
@@ -409,14 +414,14 @@
     var baseBrands = [];
     var baseEvents = [];
     var userWeights = {};
-    var userLimits = { intentional: 2, supplier: 5 };
+    var userLimits = { intentional: 2, supplier: 5, privacyNegligence: 5 };
     var userDecayMode = 'STANDARD';
     var customBrands = [];
     var expandedBrands = {};
 
     var NEGATIVE_CATEGORIES_PUB = {
       '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
-      '隱私詐欺': true, '環境破壞': true,
+      '隱私-故意盜賣': true, '隱私-資安疏失': true, '隱私詐欺': true, '環境破壞': true,
       '高層-詐欺與盜用': true, '高層-重大犯罪與包庇': true, '高層-打壓與濫訴': true, '高層-性騷與霸凌': true,
       '領導人道德': true, '危機處理負面': true, '勞資': true
     };
@@ -425,7 +430,7 @@
     };
     var MAJOR_NEGATIVE_CATEGORIES_PUB = {
       '食安-明知故意': true, '食安-監督不周': true, '食安健康': true,
-      '隱私詐欺': true, '環境破壞': true,
+      '隱私-故意盜賣': true, '隱私-資安疏失': true, '隱私詐欺': true, '環境破壞': true,
       '高層-詐欺與盜用': true, '高層-重大犯罪與包庇': true, '高層-打壓與濫訴': true, '高層-性騷與霸凌': true,
       '領導人道德': true
     };
@@ -466,7 +471,7 @@
       for (var i = 0; i < DEFAULT_WEIGHT_DEFS.length; i++) {
         userWeights[DEFAULT_WEIGHT_DEFS[i].Category] = DEFAULT_WEIGHT_DEFS[i].Multiplier;
       }
-      userLimits = { intentional: 2, supplier: 5 };
+      userLimits = { intentional: 2, supplier: 5, privacyNegligence: 5 };
       userDecayMode = 'STANDARD';
       try {
         var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
@@ -481,8 +486,10 @@
         if (saved && saved.limits) {
           var limI = parseInt(saved.limits.intentional, 10);
           var limS = parseInt(saved.limits.supplier, 10);
+          var limP = parseInt(saved.limits.privacyNegligence, 10);
           if (!isNaN(limI) && limI >= 1 && limI <= 5) { userLimits.intentional = limI; }
           if (!isNaN(limS) && limS >= 1 && limS <= 10) { userLimits.supplier = limS; }
+          if (!isNaN(limP) && limP >= 1 && limP <= 10) { userLimits.privacyNegligence = limP; }
         }
         if (saved && (saved.decayMode === 'STANDARD' || saved.decayMode === 'STRICT')) {
           userDecayMode = saved.decayMode;
@@ -492,6 +499,8 @@
       } catch (e) {}
       document.getElementById('limitIntentional').value = userLimits.intentional;
       document.getElementById('limitSupplier').value = userLimits.supplier;
+      var privEl = document.getElementById('limitPrivacy');
+      if (privEl) { privEl.value = userLimits.privacyNegligence; }
       var decayEl = document.getElementById('decayModeSelect');
       if (decayEl) { decayEl.value = userDecayMode; }
     }
@@ -529,9 +538,15 @@
 
     function normalizeFsType(cat, isFs) {
       var c = String(cat || '').trim();
-      if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) { return 'intentional'; }
-      if (c.indexOf('監督') !== -1 || c.indexOf('供應商') !== -1 || c.indexOf('食安') !== -1) { return 'supplier'; }
-      if (isFs === true || String(isFs || '').trim().toUpperCase() === 'TRUE') { return 'supplier'; }
+      if (c.indexOf('食安') !== -1) {
+        if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) { return 'intentional'; }
+        return 'supplier';
+      }
+      if (c === '隱私-故意盜賣' || c === '隱私-資安疏失' || c === '隱私詐欺') { return ''; }
+      if (isFs === true || String(isFs || '').trim().toUpperCase() === 'TRUE') {
+        if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) { return 'intentional'; }
+        return 'supplier';
+      }
       return '';
     }
 
@@ -570,6 +585,8 @@
         var fsInt = 0;
         var fsSupAll = 0;
         var fsSupRecent5 = 0;
+        var privacyNegAll = 0;
+        var privacyNegRecent5 = 0;
         var hasRecent5MajorNeg = false;
         var evDetails = [];
         for (var k = 0; k < bEvs.length; k++) {
@@ -588,6 +605,10 @@
             fsSupAll += 1;
             if (age <= 5) { fsSupRecent5 += 1; }
           }
+          if (cat === '隱私-資安疏失') {
+            privacyNegAll += 1;
+            if (age <= 5) { privacyNegRecent5 += 1; }
+          }
           if (MAJOR_NEGATIVE_CATEGORIES_PUB[cat] && age <= 5) { hasRecent5MajorNeg = true; }
           evDetails.push({ ev: bEvs[k], cat: cat, rawDelta: rawDelta, mult: mult, decay: decayInfo.factor, isRecidivist: decayInfo.isRecidivist, eff: eff });
         }
@@ -595,10 +616,12 @@
         var finalScore = Math.round(score);
         var redFlag = 'NORMAL';
         var redReason = '';
+        var privLim = userLimits.privacyNegligence || 5;
         if (mode === 'STRICT') {
           var sReasons = [];
           if (fsInt >= userLimits.intentional) { sReasons.push('食安明知故意累計 ' + fsInt + ' 次（達 ' + userLimits.intentional + ' 次紅線）'); }
           if (fsSupAll >= userLimits.supplier) { sReasons.push('食安監督不周累計 ' + fsSupAll + ' 次（達 ' + userLimits.supplier + ' 次紅線）'); }
+          if (privacyNegAll >= privLim) { sReasons.push('隱私資安疏失累計 ' + privacyNegAll + ' 次（達 ' + privLim + ' 次紅線）'); }
           if (sReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = sReasons.join('；'); }
         } else {
           var aReasons = [];
@@ -609,6 +632,8 @@
           }
           if (fsSupRecent5 >= userLimits.supplier) { aReasons.push('近 5 年食安監督不周累計 ' + fsSupRecent5 + ' 次（達 ' + userLimits.supplier + ' 次紅線）'); }
           else if (fsSupAll >= userLimits.supplier) { hReasons.push('食安監督不周歷史累計 ' + fsSupAll + ' 次（近 5 年僅 ' + fsSupRecent5 + ' 次）'); }
+          if (privacyNegRecent5 >= privLim) { aReasons.push('近 5 年隱私資安疏失累計 ' + privacyNegRecent5 + ' 次（達 ' + privLim + ' 次紅線）'); }
+          else if (privacyNegAll >= privLim) { hReasons.push('隱私資安疏失歷史累計 ' + privacyNegAll + ' 次（近 5 年僅 ' + privacyNegRecent5 + ' 次）'); }
           if (aReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = aReasons.join('；'); }
           else if (hReasons.length > 0) { redFlag = 'PROBATION'; redReason = '留校察看：' + hReasons.join('；') + '，但近 5 年無達標重大紅線紀錄，持續觀察'; }
         }
@@ -841,8 +866,11 @@
     function onLimitChange() {
       var limI = parseInt(document.getElementById('limitIntentional').value, 10);
       var limS = parseInt(document.getElementById('limitSupplier').value, 10);
+      var privEl = document.getElementById('limitPrivacy');
+      var limP = privEl ? parseInt(privEl.value, 10) : 5;
       if (!isNaN(limI) && limI >= 1 && limI <= 5) { userLimits.intentional = limI; }
       if (!isNaN(limS) && limS >= 1 && limS <= 10) { userLimits.supplier = limS; }
+      if (!isNaN(limP) && limP >= 1 && limP <= 10) { userLimits.privacyNegligence = limP; }
       saveLocalPrefs();
       renderRadar();
     }

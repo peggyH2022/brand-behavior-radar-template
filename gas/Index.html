@@ -399,6 +399,9 @@
             <option value="STANDARD">普世衰減（0-3年 1.0x / 4-7年 0.6x / 7年以上 0.3x，負面累犯不打折，支援留校察看）</option>
             <option value="STRICT">嚴格記帳（所有舊聞永久 1.0x，不啟用原諒降為留校察看）</option>
           </select>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.55;">
+            <b>🚨 現行紅線門檻：</b>食安-明知故意不分年份累計 <b>2 次</b>｜食安-監督不周近 5 年累計 <b>5 次</b>｜隱私-資安疏失近 5 年累計 <b>5 次</b>｜隱私-故意盜賣／高層重大違法累犯可一票否決；純被害迅速補救、供應鏈受波及委託品牌、高層-爭議言論均<b>不觸發紅線</b>。
+          </div>
         </div>
         <div id="weightsList"></div>
         <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
@@ -513,6 +516,8 @@
       '食安-明知故意': true,
       '食安-監督不周': true,
       '食安健康': true,
+      '隱私-故意盜賣': true,
+      '隱私-資安疏失': true,
       '隱私詐欺': true,
       '環境破壞': true,
       '高層-詐欺與盜用': true,
@@ -530,6 +535,8 @@
       '食安-明知故意': true,
       '食安-監督不周': true,
       '食安健康': true,
+      '隱私-故意盜賣': true,
+      '隱私-資安疏失': true,
       '隱私詐欺': true,
       '環境破壞': true,
       '高層-詐欺與盜用': true,
@@ -542,6 +549,8 @@
     var VALID_IMPORT_CATEGORIES = {
       '食安-明知故意': true,
       '食安-監督不周': true,
+      '隱私-故意盜賣': true,
+      '隱私-資安疏失': true,
       '隱私詐欺': true,
       '環境破壞': true,
       '高層-詐欺與盜用': true,
@@ -600,13 +609,19 @@
 
     function normalizeFsType(cat, isFs) {
       var c = String(cat || '').trim();
-      if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) {
-        return 'intentional';
-      }
-      if (c.indexOf('監督') !== -1 || c.indexOf('供應商') !== -1 || c.indexOf('食安') !== -1) {
+      if (c.indexOf('食安') !== -1) {
+        if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) {
+          return 'intentional';
+        }
         return 'supplier';
       }
+      if (c === '隱私-故意盜賣' || c === '隱私-資安疏失' || c === '隱私詐欺') {
+        return '';
+      }
       if (isFs === true || String(isFs || '').trim().toUpperCase() === 'TRUE') {
+        if (c.indexOf('明知') !== -1 || c.indexOf('故意') !== -1) {
+          return 'intentional';
+        }
         return 'supplier';
       }
       return '';
@@ -654,7 +669,8 @@
     function computeEffectiveState() {
       var brands = rawData ? rawData.brands : [];
       var events = rawData ? rawData.events : [];
-      var limits = rawData ? rawData.limits : { intentional: 2, supplier: 5, baseScore: 60 };
+      var limits = rawData ? rawData.limits : { intentional: 2, supplier: 5, privacyNegligence: 5, baseScore: 60 };
+      var privLimit = limits.privacyNegligence || 5;
       var currentYear = (rawData && rawData.currentYear) ? rawData.currentYear : (new Date().getFullYear());
       var mode = previewDecayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
 
@@ -696,6 +712,8 @@
         var fsIntAll = 0;
         var fsSupAll = 0;
         var fsSupRecent5 = 0;
+        var privacyNegAll = 0;
+        var privacyNegRecent5 = 0;
         var hasRecent5MajorNeg = false;
         var hasAnyMajorNeg = false;
         var evDetails = [];
@@ -719,6 +737,12 @@
             fsSupAll += 1;
             if (age <= 5) {
               fsSupRecent5 += 1;
+            }
+          }
+          if (cat === '隱私-資安疏失') {
+            privacyNegAll += 1;
+            if (age <= 5) {
+              privacyNegRecent5 += 1;
             }
           }
           if (MAJOR_NEGATIVE_CATEGORIES_UI[cat]) {
@@ -753,6 +777,9 @@
           if (fsSupAll >= limits.supplier) {
             sReasons.push('食安監督不周累計 ' + fsSupAll + ' 次（達 ' + limits.supplier + ' 次紅線）');
           }
+          if (privacyNegAll >= privLimit) {
+            sReasons.push('隱私資安疏失累計 ' + privacyNegAll + ' 次（達 ' + privLimit + ' 次紅線）');
+          }
           if (sReasons.length > 0) {
             redFlag = 'BLACKLISTED';
             redReason = sReasons.join('；');
@@ -777,6 +804,11 @@
             activeReasons.push('近 5 年食安監督不周累計 ' + fsSupRecent5 + ' 次（達 ' + limits.supplier + ' 次紅線）');
           } else if (fsSupAll >= limits.supplier) {
             histReasons.push('食安監督不周歷史累計 ' + fsSupAll + ' 次（近 5 年僅 ' + fsSupRecent5 + ' 次）');
+          }
+          if (privacyNegRecent5 >= privLimit) {
+            activeReasons.push('近 5 年隱私資安疏失累計 ' + privacyNegRecent5 + ' 次（達 ' + privLimit + ' 次紅線）');
+          } else if (privacyNegAll >= privLimit) {
+            histReasons.push('隱私資安疏失歷史累計 ' + privacyNegAll + ' 次（近 5 年僅 ' + privacyNegRecent5 + ' 次）');
           }
 
           var manualTeamChange = existingReason.indexOf('換團隊') !== -1;

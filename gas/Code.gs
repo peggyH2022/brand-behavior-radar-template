@@ -9,6 +9,7 @@
 var BASE_SCORE = 60;
 var FOOD_SAFETY_INTENTIONAL_LIMIT = 2;
 var FOOD_SAFETY_SUPPLIER_LIMIT = 5;
+var PRIVACY_NEGLIGENCE_LIMIT = 5;
 var RECIDIVISM_WINDOW_YEARS = 3;
 var PROBATION_WINDOW_YEARS = 5;
 
@@ -16,6 +17,8 @@ var NEGATIVE_CATEGORIES = {
   '食安-明知故意': true,
   '食安-監督不周': true,
   '食安健康': true,
+  '隱私-故意盜賣': true,
+  '隱私-資安疏失': true,
   '隱私詐欺': true,
   '環境破壞': true,
   '高層-詐欺與盜用': true,
@@ -35,6 +38,8 @@ var MAJOR_NEGATIVE_CATEGORIES = {
   '食安-明知故意': true,
   '食安-監督不周': true,
   '食安健康': true,
+  '隱私-故意盜賣': true,
+  '隱私-資安疏失': true,
   '隱私詐欺': true,
   '環境破壞': true,
   '高層-詐欺與盜用': true,
@@ -110,7 +115,8 @@ function _computeEventDecay(eventYear, category, rawDelta, recentNegCategories, 
 var DEFAULT_WEIGHT_ROWS = [
   ['食安-明知故意', 1.0, '明知有問題仍出貨/改標；不分年份累計達 2 次觸發紅線'],
   ['食安-監督不周', 1.0, '誤用黑心供應商原料/把關不周；近 5 年累計達 5 次觸發黑名單'],
-  ['隱私詐欺', 1.0, '未經同意盜用個資、演算法操控、定價詐欺'],
+  ['隱私-故意盜賣', 1.0, '主動販售/未經同意盜用個資、演算法惡意操控、定價詐欺（累犯無悔改可觸發紅線）'],
+  ['隱私-資安疏失', 1.0, '基本防護疏失或隱匿拖延通報致外洩（近 5 年累計達 5 次觸發紅線；純被害主動補救或受波及委託品牌不計入）'],
   ['環境破壞', 1.0, '偷排廢水廢氣、有害污染'],
   ['高層-詐欺與盜用', 1.0, '盜用販售個資、財務造假、掏空、系統性欺騙（累犯無悔改可觸發紅線）'],
   ['高層-重大犯罪與包庇', 1.0, '賄賂官員、暴力/性犯罪、酒駕肇逃、包庇違法（可觸發紅線）'],
@@ -218,13 +224,19 @@ function _sheetToObjects(ws) {
 
 function _normalizeFoodSafetyType(category, isFoodSafety) {
   var cat = String(category || '').trim();
-  if (cat.indexOf('明知') !== -1 || cat.indexOf('故意') !== -1) {
-    return 'intentional';
-  }
-  if (cat.indexOf('監督') !== -1 || cat.indexOf('供應商') !== -1 || cat.indexOf('食安') !== -1) {
+  if (cat.indexOf('食安') !== -1) {
+    if (cat.indexOf('明知') !== -1 || cat.indexOf('故意') !== -1) {
+      return 'intentional';
+    }
     return 'supplier';
   }
+  if (cat === '隱私-故意盜賣' || cat === '隱私-資安疏失' || cat === '隱私詐欺') {
+    return '';
+  }
   if (isFoodSafety === true || String(isFoodSafety || '').trim().toUpperCase() === 'TRUE') {
+    if (cat.indexOf('明知') !== -1 || cat.indexOf('故意') !== -1) {
+      return 'intentional';
+    }
     return 'supplier';
   }
   return '';
@@ -248,6 +260,9 @@ function _buildWeightsMap(weightRows) {
   }
   if (weights['領導人道德'] === undefined) {
     weights['領導人道德'] = 1.0;
+  }
+  if (weights['隱私詐欺'] === undefined) {
+    weights['隱私詐欺'] = 1.0;
   }
   return weights;
 }
@@ -322,6 +337,7 @@ function getDashboardData() {
     limits: {
       intentional: FOOD_SAFETY_INTENTIONAL_LIMIT,
       supplier: FOOD_SAFETY_SUPPLIER_LIMIT,
+      privacyNegligence: PRIVACY_NEGLIGENCE_LIMIT,
       baseScore: BASE_SCORE
     },
     fetchedAt: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm')
@@ -599,6 +615,8 @@ function dedupeUnlistedAlerts() {
 var VALID_EVENT_CATEGORIES = {
   '食安-明知故意': true,
   '食安-監督不周': true,
+  '隱私-故意盜賣': true,
+  '隱私-資安疏失': true,
   '隱私詐欺': true,
   '環境破壞': true,
   '高層-詐欺與盜用': true,
@@ -709,6 +727,12 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
   if (cleanedWeights['公益誠信'] === undefined) {
     cleanedWeights['公益誠信'] = cleanedWeights['公益回饋'] !== undefined ? cleanedWeights['公益回饋'] : 1.0;
   }
+  if (cleanedWeights['領導人道德'] === undefined) {
+    cleanedWeights['領導人道德'] = 1.0;
+  }
+  if (cleanedWeights['隱私詐欺'] === undefined) {
+    cleanedWeights['隱私詐欺'] = 1.0;
+  }
 
   var events = _sheetToObjects(eventsWs);
   var eventsByBrand = {};
@@ -753,6 +777,8 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
     var fsIntentionalAll = 0;
     var fsSupplierAll = 0;
     var fsSupplierRecent5 = 0;
+    var privacyNegAll = 0;
+    var privacyNegRecent5 = 0;
     var hasRecent5MajorNeg = false;
     var hasAnyMajorNeg = false;
 
@@ -775,6 +801,12 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
         fsSupplierAll += 1;
         if (age <= PROBATION_WINDOW_YEARS) {
           fsSupplierRecent5 += 1;
+        }
+      }
+      if (evCat === '隱私-資安疏失') {
+        privacyNegAll += 1;
+        if (age <= PROBATION_WINDOW_YEARS) {
+          privacyNegRecent5 += 1;
         }
       }
       if (MAJOR_NEGATIVE_CATEGORIES[evCat]) {
@@ -801,6 +833,9 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
       if (fsSupplierAll >= FOOD_SAFETY_SUPPLIER_LIMIT) {
         strictReasons.push('食安監督不周累計 ' + fsSupplierAll + ' 次（達 ' + FOOD_SAFETY_SUPPLIER_LIMIT + ' 次紅線）');
       }
+      if (privacyNegAll >= PRIVACY_NEGLIGENCE_LIMIT) {
+        strictReasons.push('隱私資安疏失累計 ' + privacyNegAll + ' 次（達 ' + PRIVACY_NEGLIGENCE_LIMIT + ' 次紅線）');
+      }
       if (strictReasons.length > 0) {
         redFlag = 'BLACKLISTED';
         redReason = strictReasons.join('；');
@@ -825,6 +860,11 @@ function _recalculateBrandsInternal(book, cleanedWeights, manualRedFlagsByBrand,
         activeReasons.push('近 ' + PROBATION_WINDOW_YEARS + ' 年食安監督不周累計 ' + fsSupplierRecent5 + ' 次（達 ' + FOOD_SAFETY_SUPPLIER_LIMIT + ' 次紅線）');
       } else if (fsSupplierAll >= FOOD_SAFETY_SUPPLIER_LIMIT) {
         histReasons.push('食安監督不周歷史累計 ' + fsSupplierAll + ' 次（近 ' + PROBATION_WINDOW_YEARS + ' 年僅 ' + fsSupplierRecent5 + ' 次）');
+      }
+      if (privacyNegRecent5 >= PRIVACY_NEGLIGENCE_LIMIT) {
+        activeReasons.push('近 ' + PROBATION_WINDOW_YEARS + ' 年隱私資安疏失累計 ' + privacyNegRecent5 + ' 次（達 ' + PRIVACY_NEGLIGENCE_LIMIT + ' 次紅線）');
+      } else if (privacyNegAll >= PRIVACY_NEGLIGENCE_LIMIT) {
+        histReasons.push('隱私資安疏失歷史累計 ' + privacyNegAll + ' 次（近 ' + PROBATION_WINDOW_YEARS + ' 年僅 ' + privacyNegRecent5 + ' 次）');
       }
 
       var manualTeamChange = existingRedReason.indexOf('換團隊') !== -1;
@@ -1001,7 +1041,7 @@ function importDeepResearchEvents(defaultBrandId, rawEvents) {
 
     var isFsRaw = ev.is_food_safety !== undefined ? ev.is_food_safety : ev.Is_Food_Safety;
     var isFsBool = isFsRaw === true || String(isFsRaw || '').trim().toUpperCase() === 'TRUE';
-    if (cat === '危機處理正面') {
+    if (cat === '危機處理正面' || cat === '隱私-故意盜賣' || cat === '隱私-資安疏失' || cat === '隱私詐欺') {
       isFsBool = false;
     } else if (cat === '食安-明知故意' || cat === '食安-監督不周') {
       isFsBool = true;
