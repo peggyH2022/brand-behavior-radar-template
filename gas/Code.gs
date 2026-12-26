@@ -517,6 +517,140 @@ function blacklistUnlistedBrand(payload) {
   };
 }
 
+function setManualBlacklist(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('缺少品牌資料');
+  }
+  var targetId = String(payload.Brand_ID || '').trim();
+  var brandName = _sanitizeCellText(payload.Brand_Name);
+  var reason = _sanitizeCellText(payload.Red_Flag_Reason) || '個人直設黑名單';
+  var parentGroup = _sanitizeCellText(payload.Parent_Group);
+  var affiliates = _sanitizeCellText(payload.Affiliates);
+  var manualOnly = payload.manualOnly !== false;
+
+  if (!brandName && !targetId) {
+    throw new Error('請填寫「品牌名稱」');
+  }
+
+  var book = _getBook();
+  var ws = book.getSheetByName('Brands');
+  if (!ws) {
+    throw new Error('找不到 Brands 分頁');
+  }
+
+  var values = ws.getDataRange().getValues();
+  var targetKey = _normalizeNameKey(brandName);
+  var today = _formatTodayTaipei();
+  var matchedRowIdx = -1;
+  var matchedName = brandName;
+
+  for (var r = 1; r < values.length; r++) {
+    var exId = String(values[r][0] || '').trim();
+    var exName = String(values[r][1] || '').trim();
+    if ((targetId && exId === targetId) || (targetKey && _normalizeNameKey(exName) === targetKey)) {
+      matchedRowIdx = r + 1;
+      matchedName = exName || brandName;
+      break;
+    }
+  }
+
+  if (matchedRowIdx !== -1) {
+    if (parentGroup && !String(values[matchedRowIdx - 1][4] || '').trim()) {
+      ws.getRange(matchedRowIdx, 5, 1, 1).setValues([[parentGroup]]);
+    }
+    if (affiliates && !String(values[matchedRowIdx - 1][5] || '').trim()) {
+      ws.getRange(matchedRowIdx, 6, 1, 1).setValues([[affiliates]]);
+    }
+    ws.getRange(matchedRowIdx, 11, 1, 3).setValues([['BLACKLISTED', reason, today]]);
+    return {
+      ok: true,
+      brandId: String(values[matchedRowIdx - 1][0] || ''),
+      brandName: matchedName,
+      existed: true,
+      manualOnly: String(values[matchedRowIdx - 1][7] || '') === 'MANUAL_BLACKLIST',
+      dashboard: getDashboardData()
+    };
+  }
+
+  var newId = _makeBrandId(brandName);
+  var statusVal = manualOnly ? 'MANUAL_BLACKLIST' : 'PENDING_BACKFILL';
+  ws.appendRow([
+    newId,
+    brandName,
+    brandName,
+    '',
+    parentGroup || brandName,
+    affiliates || brandName,
+    'zh-TW',
+    statusVal,
+    BASE_SCORE,
+    0,
+    'BLACKLISTED',
+    reason,
+    today
+  ]);
+
+  return {
+    ok: true,
+    brandId: newId,
+    brandName: brandName,
+    existed: false,
+    manualOnly: manualOnly,
+    dashboard: getDashboardData()
+  };
+}
+
+function removeManualBlacklist(brandId) {
+  var targetId = String(brandId || '').trim();
+  if (!targetId) {
+    throw new Error('缺少 Brand_ID');
+  }
+  var book = _getBook();
+  var ws = book.getSheetByName('Brands');
+  var weightsWs = book.getSheetByName('Weights');
+  if (!ws || !weightsWs) {
+    throw new Error('找不到 Brands 或 Weights 分頁');
+  }
+
+  var values = ws.getDataRange().getValues();
+  var matchedRowIdx = -1;
+  var matchedName = targetId;
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][0] || '').trim() === targetId) {
+      matchedRowIdx = r + 1;
+      matchedName = String(values[r][1] || targetId).trim();
+      break;
+    }
+  }
+  if (matchedRowIdx === -1) {
+    throw new Error('找不到指定品牌：' + targetId);
+  }
+
+  var today = _formatTodayTaipei();
+  var oldStatus = String(values[matchedRowIdx - 1][7] || '').trim();
+  if (oldStatus === 'MANUAL_BLACKLIST') {
+    ws.getRange(matchedRowIdx, 8, 1, 1).setValues([['MONITORING']]);
+  }
+  ws.getRange(matchedRowIdx, 11, 1, 3).setValues([['NORMAL', '', today]]);
+
+  var weightsMap = _buildWeightsMap(_sheetToObjects(weightsWs));
+  _recalculateBrandsInternal(book, weightsMap, null);
+
+  var updatedValues = ws.getDataRange().getValues();
+  var finalFlag = String(updatedValues[matchedRowIdx - 1][10] || 'NORMAL').trim().toUpperCase();
+  var finalReason = String(updatedValues[matchedRowIdx - 1][11] || '').trim();
+
+  return {
+    ok: true,
+    brandId: targetId,
+    brandName: matchedName,
+    stillBlacklisted: finalFlag === 'BLACKLISTED',
+    finalFlag: finalFlag,
+    finalReason: finalReason,
+    dashboard: getDashboardData()
+  };
+}
+
 function _normalizeUnlistedBrandKey(name) {
   var cleaned = String(name || '').toLowerCase().replace(/(股份有限公司|有限公司|集團|台灣|臺灣|企業|公司)/g, '');
   return cleaned.replace(/[^\w\u4e00-\u9fff]+/g, '');

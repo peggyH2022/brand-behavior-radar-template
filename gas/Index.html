@@ -282,6 +282,16 @@
       color: #991b1b;
       font-size: 13px;
     }
+    .partner-alert-box {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      border-left: 3px solid #64748b;
+      color: #475569;
+      font-size: 12px;
+      line-height: 1.5;
+    }
     .timeline-toggle {
       margin-top: 8px;
       background: none;
@@ -505,7 +515,7 @@
     <div class="tabs">
       <button class="tab-btn active" data-tab="radar" onclick="switchTab('radar')">品牌雷達</button>
       <button class="tab-btn" data-tab="weights" onclick="switchTab('weights')">權重滑桿</button>
-      <button class="tab-btn" data-tab="add" onclick="switchTab('add')">＋ 新增監督品牌</button>
+      <button class="tab-btn" data-tab="add" onclick="switchTab('add')">＋ 新增品牌／黑名單</button>
       <button class="tab-btn" data-tab="import" onclick="switchTab('import')">📥 匯入 Deep Research</button>
       <button class="tab-btn" data-tab="unlisted" onclick="switchTab('unlisted')">名單外警報</button>
     </div>
@@ -616,6 +626,40 @@
           </details>
           <div style="margin-top:14px;">
             <button type="submit" class="btn btn-primary" id="addBrandBtn">一鍵加入監督（PENDING_BACKFILL）</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card-box" style="border-left:5px solid #111827;">
+        <h3 style="margin-top:0;">🚫 直接加入個人黑名單（支援非監督品牌）</h3>
+        <p style="font-size:13px;color:var(--muted);margin-top:-6px;">
+          單純不喜歡、直接不想支持的品牌，無論是否已在監督名單中，都可直接設為黑名單！設為黑名單後也會自動連動「集團連坐」與「<code>Key_Partners</code> 深度合作提醒」。
+        </p>
+        <form id="manualBlacklistForm" onsubmit="submitManualBlacklist(event)">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="blBrandName">品牌名稱 *</label>
+              <input id="blBrandName" type="text" required placeholder="例如：某不想支持的品牌（已在名單內也會直接改標黑名單）">
+            </div>
+            <div class="form-field">
+              <label for="blReason">黑名單原因（選填）</label>
+              <input id="blReason" type="text" placeholder="留空預設：個人直設黑名單">
+            </div>
+            <div class="form-field">
+              <label for="blParent">所屬母集團（選填，供連坐／合作比對）</label>
+              <input id="blParent" type="text" placeholder="留空預設同品牌名稱">
+            </div>
+            <div class="form-field">
+              <label for="blAffiliates">關聯子公司／旗下品牌（選填）</label>
+              <input id="blAffiliates" type="text" placeholder="逗號分隔，例如：子品牌A, 子品牌B">
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer;">
+            <input id="blManualOnly" type="checkbox" checked style="width:auto;">
+            <span>純個人黑名單（不需 AI 自動追蹤新聞、省額度且不會觸發「建檔中」狀態）</span>
+          </label>
+          <div style="margin-top:14px;">
+            <button type="submit" class="btn btn-danger" id="manualBlacklistBtn">🚫 一鍵設為黑名單</button>
           </div>
         </form>
       </div>
@@ -999,6 +1043,117 @@
       return { level: 'none', sources: [] };
     }
 
+    function _normalizePartnerKeyUi(name) {
+      return String(name || '').replace(/[\[（(][^\]）)]*[\]）)]/g, '').replace(/[\s\-_.,，。、]+/g, '').toLowerCase();
+    }
+
+    function _parseKeyPartnersUi(rawText) {
+      var text = String(rawText || '').trim();
+      if (!text) {
+        return [];
+      }
+      var segments = [];
+      var buf = '';
+      var depth = 0;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (ch === '(' || ch === '（' || ch === '[') {
+          depth += 1;
+          buf += ch;
+        } else if (ch === ')' || ch === '）' || ch === ']') {
+          depth = depth > 0 ? (depth - 1) : 0;
+          buf += ch;
+        } else if (depth === 0 && (ch === ',' || ch === '，' || ch === '、' || ch === ';' || ch === '；' || ch === '\n')) {
+          if (buf.trim()) {
+            segments.push(buf.trim());
+          }
+          buf = '';
+        } else {
+          buf += ch;
+        }
+      }
+      if (buf.trim()) {
+        segments.push(buf.trim());
+      }
+      var parsed = [];
+      for (var s = 0; s < segments.length; s++) {
+        var seg = segments[s];
+        var partner = seg;
+        var note = '';
+        var mp = seg.match(/^([^（(\[]+?)\s*[（(\[]([^）)\]]*)[）)\]]\s*$/);
+        if (mp) {
+          partner = mp[1].trim();
+          note = mp[2].trim();
+        } else if (seg.indexOf('：') !== -1 || seg.indexOf(':') !== -1) {
+          var sepIdx = seg.indexOf('：') !== -1 ? seg.indexOf('：') : seg.indexOf(':');
+          partner = seg.slice(0, sepIdx).trim();
+          note = seg.slice(sepIdx + 1).trim();
+        }
+        if (partner) {
+          parsed.push({ partner: partner, note: note });
+        }
+      }
+      return parsed;
+    }
+
+    function _buildBrandMatchKeysUi(bRow) {
+      var keys = {};
+      var fields = [bRow.Brand_Name, bRow.Parent_Group];
+      for (var i = 0; i < fields.length; i++) {
+        var raw = String(fields[i] || '').trim();
+        if (!raw) { continue; }
+        var k1 = _normalizePartnerKeyUi(raw);
+        var k2 = _normalizePartnerKeyUi(_normalizeGroupBaseUi(raw));
+        if (k1.length >= 2) { keys[k1] = true; }
+        if (k2.length >= 2) { keys[k2] = true; }
+      }
+      var kws = String(bRow.Search_Keywords || '').split(/[,，、;；]+/);
+      for (var j = 0; j < kws.length; j++) {
+        var kwKey = _normalizePartnerKeyUi(kws[j]);
+        if (kwKey.length >= 2) { keys[kwKey] = true; }
+      }
+      return keys;
+    }
+
+    function _matchBlacklistedPartnersUi(item, allItems) {
+      var rawPartners = item.raw.Key_Partners !== undefined ? item.raw.Key_Partners : item.raw.key_partners;
+      var entries = _parseKeyPartnersUi(rawPartners);
+      if (entries.length === 0) {
+        return [];
+      }
+      var selfId = String(item.raw.Brand_ID || '').trim();
+      var blList = [];
+      for (var i = 0; i < allItems.length; i++) {
+        if (allItems[i].redFlag !== 'BLACKLISTED') { continue; }
+        var oid = String(allItems[i].raw.Brand_ID || '').trim();
+        if (selfId && oid === selfId) { continue; }
+        blList.push({
+          name: String(allItems[i].raw.Brand_Name || oid).trim(),
+          keys: _buildBrandMatchKeysUi(allItems[i].raw)
+        });
+      }
+      if (blList.length === 0) {
+        return [];
+      }
+      var hits = [];
+      var seen = {};
+      for (var e = 0; e < entries.length; e++) {
+        var pk = _normalizePartnerKeyUi(entries[e].partner);
+        if (pk.length < 2) { continue; }
+        for (var b = 0; b < blList.length; b++) {
+          if (blList[b].keys[pk]) {
+            var dk = pk + '|' + entries[e].note;
+            if (!seen[dk]) {
+              seen[dk] = true;
+              hits.push({ partner: entries[e].partner, note: entries[e].note, matchedBrand: blList[b].name });
+            }
+            break;
+          }
+        }
+      }
+      return hits;
+    }
+
     function computeEffectiveState() {
       var brands = rawData ? rawData.brands : [];
       var events = rawData ? rawData.events : [];
@@ -1227,7 +1382,8 @@
           cappedPositiveYears: cappedPositiveYears,
           annualPositiveCap: posCap,
           taintLevel: 'none',
-          taintSources: []
+          taintSources: [],
+          partnerAlerts: []
         });
       }
 
@@ -1237,6 +1393,7 @@
           enriched[t].taintLevel = tInfo.level;
           enriched[t].taintSources = tInfo.sources;
         }
+        enriched[t].partnerAlerts = _matchBlacklistedPartnersUi(enriched[t], enriched);
       }
 
       return {
@@ -1477,6 +1634,8 @@
 
       if (isPendingRow) {
         badges += '<span class="badge badge-gray">🛠️ 待回補</span>';
+      } else if (br.Status === 'MANUAL_BLACKLIST') {
+        badges += '<span class="badge badge-gray">📌 純手動黑名單</span>';
       }
       if (isBlRow) {
         cardClass += ' blacklisted';
@@ -1510,6 +1669,11 @@
       html += '</div>';
       html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">';
       html += '<div class="score-pill">分數：' + escHtml(item.score) + '（累計 ' + escHtml(item.events.length) + ' 筆事件）</div>';
+      if (isBlRow) {
+        html += '<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="confirmUnblacklistBrand(\'' + escHtml(bid) + '\')">🔓 解除手動黑名單</button>';
+      } else {
+        html += '<button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="promptBlacklistBrand(\'' + escHtml(bid) + '\')">🚫 設為黑名單</button>';
+      }
       if (showCloseBtn) {
         html += '<button class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="selectChipBrand(\'\')">收合詳細 ✕</button>';
       }
@@ -1521,6 +1685,14 @@
         html += '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:#92400e;font-size:13px;"><b>🟡 留校察看說明：</b>' + escHtml(item.redReason || '近 5 年無重大負面紀錄，持續觀察') + '</div>';
       } else if (br.Affiliates) {
         html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
+      }
+
+      if (item.partnerAlerts && item.partnerAlerts.length > 0) {
+        for (var pi = 0; pi < item.partnerAlerts.length; pi++) {
+          var pa = item.partnerAlerts[pi];
+          var paNote = pa.note ? (' — ' + escHtml(pa.note)) : '';
+          html += '<div class="partner-alert-box">🔗 深度合作提醒：與 <b>' + escHtml(pa.partner) + '</b>（黑名單）有合作' + paNote + '（不影響評分）</div>';
+        }
       }
 
       var isOpen = alwaysExpanded || !!expandedBrands[bid];
@@ -2753,6 +2925,96 @@
           showToast('新增失敗：' + (err && err.message ? err.message : err), 'err');
         })
         .addBrand(payload);
+    }
+
+    function submitManualBlacklist(e) {
+      e.preventDefault();
+      clearToast();
+      var btn = document.getElementById('manualBlacklistBtn');
+      btn.disabled = true;
+      btn.textContent = '正在設為黑名單...';
+      var payload = {
+        Brand_Name: document.getElementById('blBrandName').value,
+        Red_Flag_Reason: document.getElementById('blReason').value,
+        Parent_Group: document.getElementById('blParent').value,
+        Affiliates: document.getElementById('blAffiliates').value,
+        manualOnly: document.getElementById('blManualOnly').checked
+      };
+      google.script.run
+        .withSuccessHandler(function(res) {
+          btn.disabled = false;
+          btn.textContent = '🚫 一鍵設為黑名單';
+          document.getElementById('manualBlacklistForm').reset();
+          document.getElementById('blManualOnly').checked = true;
+          applyDashboard(res.dashboard);
+          var note = res.existed
+            ? '（已將既有品牌改標為黑名單）'
+            : (res.manualOnly ? '（純個人黑名單，不消耗 AI 追蹤額度）' : '（已加入並排入隔天 AI 歷史回補）');
+          showToast('🚫 已將「' + res.brandName + '」設為黑名單' + note + '！', 'ok');
+          onStatClick('blacklisted');
+        })
+        .withFailureHandler(function(err) {
+          btn.disabled = false;
+          btn.textContent = '🚫 一鍵設為黑名單';
+          showToast('設為黑名單失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .setManualBlacklist(payload);
+    }
+
+    function _findBrandNameById(brandId) {
+      if (!rawData || !rawData.brands) {
+        return brandId;
+      }
+      for (var i = 0; i < rawData.brands.length; i++) {
+        if (String(rawData.brands[i].Brand_ID || '') === brandId) {
+          return String(rawData.brands[i].Brand_Name || brandId);
+        }
+      }
+      return brandId;
+    }
+
+    function promptBlacklistBrand(brandId) {
+      var bName = _findBrandNameById(brandId);
+      var reason = window.prompt('確定將「' + bName + '」設為個人黑名單？請輸入原因：', '個人直設黑名單');
+      if (reason === null) {
+        return;
+      }
+      clearToast();
+      google.script.run
+        .withSuccessHandler(function(res) {
+          applyDashboard(res.dashboard);
+          showToast('🚫 已將「' + res.brandName + '」設為黑名單！', 'ok');
+        })
+        .withFailureHandler(function(err) {
+          showToast('設為黑名單失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .setManualBlacklist({
+          Brand_ID: brandId,
+          Brand_Name: bName,
+          Red_Flag_Reason: String(reason || '').trim() || '個人直設黑名單'
+        });
+    }
+
+    function confirmUnblacklistBrand(brandId) {
+      var bName = _findBrandNameById(brandId);
+      var ok = window.confirm('確定要解除「' + bName + '」的手動黑名單並依目前事件重算狀態嗎？');
+      if (!ok) {
+        return;
+      }
+      clearToast();
+      google.script.run
+        .withSuccessHandler(function(res) {
+          applyDashboard(res.dashboard);
+          if (res.stillBlacklisted) {
+            showToast('⚠️ 已清除手動黑名單，但「' + res.brandName + '」因事件紅線仍維持黑名單：' + res.finalReason, 'warn');
+          } else {
+            showToast('🔓 已解除「' + res.brandName + '」的手動黑名單（目前狀態：' + res.finalFlag + '）！', 'ok');
+          }
+        })
+        .withFailureHandler(function(err) {
+          showToast('解除黑名單失敗：' + (err && err.message ? err.message : err), 'err');
+        })
+        .removeManualBlacklist(brandId);
     }
 
     window.onload = loadData;

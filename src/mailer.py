@@ -7,6 +7,7 @@ from scoring_engine import (
     classify_group_taint,
     evaluate_brand_events,
     get_time_decay_mode,
+    match_blacklisted_partners,
 )
 
 def is_email_enabled() -> bool:
@@ -109,6 +110,21 @@ def build_daily_email_html(
 
     return "".join(sections)
 
+def _render_partner_alerts(brand_row: Dict, all_brands: List[Dict]) -> str:
+    hits = match_blacklisted_partners(brand_row, all_brands)
+    if not hits:
+        return ""
+    blocks = []
+    for h in hits:
+        note_part = f" — {h['note']}" if h.get("note") else ""
+        blocks.append(
+            f"<div style='margin-top:4px;padding:4px 8px;border-radius:5px;background:#f1f5f9;"
+            f"border-left:3px solid #64748b;color:#475569;font-size:12px;'>"
+            f"🔗 深度合作提醒：與 <b>{h['partner']}</b>（黑名單）有合作{note_part}（不影響評分）</div>"
+        )
+    return "".join(blocks)
+
+
 def _render_brand_history(
     brand_row: Dict,
     brand_events: List[Dict],
@@ -194,6 +210,7 @@ def build_saturday_email_html(
                 f"<div style='border:1px solid #e2e8f0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
                 f"<b>{b['Brand_Name']}</b>（集團：{b.get('Parent_Group', '')}）｜"
                 f"分數：<b>{b.get('Current_Score', 60)}</b>（累計 {ev_count} 筆事件）{flag}"
+                f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}"
                 f"</div>"
             )
@@ -248,6 +265,7 @@ def build_saturday_email_html(
                     f"<div style='border-left:4px solid #d69e2e;background:#fffff0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
                     f"<b>{b['Brand_Name']}</b>｜總分：<b>{b['Current_Score']}</b>（累計 {ev_count} 筆事件）｜食安累計：{b['Food_Safety_Count']} 次<br>"
                     f"觀察說明：{b.get('Red_Flag_Reason', '')}"
+                    f"{_render_partner_alerts(b, brands)}"
                     f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
                 )
 
@@ -258,6 +276,7 @@ def build_saturday_email_html(
             html.append(
                 f"<div style='border-left:4px solid #dd6b20;padding:8px 12px;margin-bottom:8px;background:#fffaf0;'>"
                 f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜關聯品牌：{b.get('Affiliates', '')}"
+                f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
 
@@ -279,6 +298,7 @@ def build_saturday_email_html(
             html.append(
                 f"<div style='border-left:4px solid #2f855a;padding:8px 12px;margin-bottom:8px;background:#f0fff4;'>"
                 f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜所屬集團：{g}{taint_warn}{g_warn}"
+                f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
 

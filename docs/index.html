@@ -186,6 +186,16 @@
       color: #991b1b;
       font-size: 13px;
     }
+    .partner-alert-box {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      border-left: 3px solid #64748b;
+      color: #475569;
+      font-size: 12px;
+      line-height: 1.5;
+    }
     .timeline-toggle {
       margin-top: 8px;
       background: none;
@@ -726,6 +736,90 @@
       return { level: 'none', sources: [] };
     }
 
+    function _normalizePartnerKeyPub(name) {
+      return String(name || '').replace(/[\[（(][^\]）)]*[\]）)]/g, '').replace(/[\s\-_.,，。、]+/g, '').toLowerCase();
+    }
+
+    function _parseKeyPartnersPub(rawText) {
+      var text = String(rawText || '').trim();
+      if (!text) { return []; }
+      var segments = [];
+      var buf = '';
+      var depth = 0;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (ch === '(' || ch === '（' || ch === '[') { depth += 1; buf += ch; }
+        else if (ch === ')' || ch === '）' || ch === ']') { depth = depth > 0 ? (depth - 1) : 0; buf += ch; }
+        else if (depth === 0 && (ch === ',' || ch === '，' || ch === '、' || ch === ';' || ch === '；' || ch === '\n')) {
+          if (buf.trim()) { segments.push(buf.trim()); }
+          buf = '';
+        } else { buf += ch; }
+      }
+      if (buf.trim()) { segments.push(buf.trim()); }
+      var parsed = [];
+      for (var s = 0; s < segments.length; s++) {
+        var seg = segments[s];
+        var partner = seg;
+        var note = '';
+        var mp = seg.match(/^([^（(\[]+?)\s*[（(\[]([^）)\]]*)[）)\]]\s*$/);
+        if (mp) { partner = mp[1].trim(); note = mp[2].trim(); }
+        else if (seg.indexOf('：') !== -1 || seg.indexOf(':') !== -1) {
+          var sepIdx = seg.indexOf('：') !== -1 ? seg.indexOf('：') : seg.indexOf(':');
+          partner = seg.slice(0, sepIdx).trim();
+          note = seg.slice(sepIdx + 1).trim();
+        }
+        if (partner) { parsed.push({ partner: partner, note: note }); }
+      }
+      return parsed;
+    }
+
+    function _matchBlacklistedPartnersPub(item, allItems) {
+      var rawPartners = item.raw.Key_Partners !== undefined ? item.raw.Key_Partners : item.raw.key_partners;
+      var entries = _parseKeyPartnersPub(rawPartners);
+      if (entries.length === 0) { return []; }
+      var selfId = String(item.raw.Brand_ID || '').trim();
+      var blList = [];
+      for (var i = 0; i < allItems.length; i++) {
+        if (allItems[i].redFlag !== 'BLACKLISTED') { continue; }
+        var oid = String(allItems[i].raw.Brand_ID || '').trim();
+        if (selfId && oid === selfId) { continue; }
+        var keys = {};
+        var fields = [allItems[i].raw.Brand_Name, allItems[i].raw.Parent_Group];
+        for (var f = 0; f < fields.length; f++) {
+          var rf = String(fields[f] || '').trim();
+          if (!rf) { continue; }
+          var k1 = _normalizePartnerKeyPub(rf);
+          var k2 = _normalizePartnerKeyPub(_normalizeGroupBasePub(rf));
+          if (k1.length >= 2) { keys[k1] = true; }
+          if (k2.length >= 2) { keys[k2] = true; }
+        }
+        var kws = String(allItems[i].raw.Search_Keywords || '').split(/[,，、;；]+/);
+        for (var j = 0; j < kws.length; j++) {
+          var kk = _normalizePartnerKeyPub(kws[j]);
+          if (kk.length >= 2) { keys[kk] = true; }
+        }
+        blList.push({ name: String(allItems[i].raw.Brand_Name || oid).trim(), keys: keys });
+      }
+      if (blList.length === 0) { return []; }
+      var hits = [];
+      var seen = {};
+      for (var e = 0; e < entries.length; e++) {
+        var pk = _normalizePartnerKeyPub(entries[e].partner);
+        if (pk.length < 2) { continue; }
+        for (var b = 0; b < blList.length; b++) {
+          if (blList[b].keys[pk]) {
+            var dk = pk + '|' + entries[e].note;
+            if (!seen[dk]) {
+              seen[dk] = true;
+              hits.push({ partner: entries[e].partner, note: entries[e].note, matchedBrand: blList[b].name });
+            }
+            break;
+          }
+        }
+      }
+      return hits;
+    }
+
     function computeState() {
       var allBrands = baseBrands.concat(customBrands);
       var eventsByBrand = {};
@@ -869,7 +963,8 @@
           redReason: redReason,
           parentGroup: g,
           taintLevel: 'none',
-          taintSources: []
+          taintSources: [],
+          partnerAlerts: []
         });
       }
 
@@ -879,6 +974,7 @@
           items[t].taintLevel = tInfo.level;
           items[t].taintSources = tInfo.sources;
         }
+        items[t].partnerAlerts = _matchBlacklistedPartnersPub(items[t], items);
       }
 
       return { items: items, blacklistedGroups: blacklistedGroups, groupMinScore: groupMinScore };
@@ -1116,6 +1212,13 @@
           html += '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:#92400e;font-size:13px;"><b>🟡 留校察看說明：</b>' + escHtml(item.redReason) + '</div>';
         } else if (br.Affiliates) {
           html += '<div style="font-size:12px;color:var(--muted);margin-top:6px;">關聯品牌：' + escHtml(br.Affiliates) + '</div>';
+        }
+        if (item.partnerAlerts && item.partnerAlerts.length > 0) {
+          for (var pi = 0; pi < item.partnerAlerts.length; pi++) {
+            var pa = item.partnerAlerts[pi];
+            var paNote = pa.note ? (' — ' + escHtml(pa.note)) : '';
+            html += '<div class="partner-alert-box">🔗 深度合作提醒：與 <b>' + escHtml(pa.partner) + '</b>（黑名單）有合作' + paNote + '（不影響評分）</div>';
+          }
         }
 
         var isOpen = !!expandedBrands[bid];

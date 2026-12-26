@@ -149,6 +149,8 @@ class SheetsClient:
                 r["Current_Score"] = 60
             if str(r.get("Food_Safety_Count", "")).strip() == "":
                 r["Food_Safety_Count"] = 0
+            if "Key_Partners" not in r:
+                r["Key_Partners"] = ""
         return rows
 
     def get_events(self) -> List[Dict[str, Any]]:

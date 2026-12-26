@@ -336,6 +336,123 @@ def classify_group_taint(
     return {"level": "none", "sources": []}
 
 
+def _normalize_partner_key(name: str) -> str:
+    s = re.sub(r"[\[（(][^\]）)]*[\]）)]", "", str(name or ""))
+    return re.sub(r"[\s\-_.,，。、]+", "", s).lower()
+
+
+def parse_key_partners(raw_text: Any) -> List[Dict[str, str]]:
+    """解析選填欄位 Key_Partners（例：Meta（AI 代理首波合作）、黑鼎：聯名代工）。"""
+    text = str(raw_text or "").strip()
+    if not text:
+        return []
+
+    segments: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in text:
+        if ch in ("(", "（", "["):
+            depth += 1
+            buf.append(ch)
+        elif ch in (")", "）", "]"):
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif depth == 0 and ch in (",", "，", "、", ";", "；", "\n"):
+            seg = "".join(buf).strip()
+            if seg:
+                segments.append(seg)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+
+    parsed: List[Dict[str, str]] = []
+    for seg in segments:
+        partner = seg
+        note = ""
+        m_paren = re.match(r"^([^（(\[]+?)\s*[（(\[]([^）)\]]*)[）)\]]\s*$", seg)
+        if m_paren:
+            partner = m_paren.group(1).strip()
+            note = m_paren.group(2).strip()
+        elif "：" in seg or ":" in seg:
+            parts = re.split(r"[：:]", seg, maxsplit=1)
+            partner = parts[0].strip()
+            note = parts[1].strip()
+        if partner:
+            parsed.append({"partner": partner, "note": note})
+    return parsed
+
+
+def _brand_match_keys(brand_row: Dict[str, Any]) -> set:
+    keys = set()
+    for field in ("Brand_Name", "Parent_Group"):
+        raw = str(brand_row.get(field, "") or "").strip()
+        if not raw:
+            continue
+        for candidate in (raw, _normalize_group_base(raw)):
+            nk = _normalize_partner_key(candidate)
+            if len(nk) >= 2:
+                keys.add(nk)
+    raw_kws = str(brand_row.get("Search_Keywords", "") or "")
+    for kw in re.split(r"[,，、;；]+", raw_kws):
+        nk = _normalize_partner_key(kw)
+        if len(nk) >= 2:
+            keys.add(nk)
+    return keys
+
+
+def match_blacklisted_partners(
+    brand_row: Dict[str, Any],
+    all_brands: List[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    """交叉比對 Key_Partners 對象是否為 BLACKLISTED（僅供提醒標示，不影響分數與排名）。"""
+    raw_partners = brand_row.get("Key_Partners")
+    if raw_partners in (None, ""):
+        raw_partners = brand_row.get("key_partners", "")
+    entries = parse_key_partners(raw_partners)
+    if not entries:
+        return []
+
+    self_id = str(brand_row.get("Brand_ID", "") or "").strip()
+    bl_index: List[Tuple[str, set]] = []
+    for other in all_brands:
+        if str(other.get("Red_Flag_Status", "") or "").strip().upper() != "BLACKLISTED":
+            continue
+        other_id = str(other.get("Brand_ID", "") or "").strip()
+        if self_id and other_id == self_id:
+            continue
+        bl_name = str(other.get("Brand_Name", "") or other_id).strip()
+        keys = _brand_match_keys(other)
+        if keys:
+            bl_index.append((bl_name, keys))
+
+    if not bl_index:
+        return []
+
+    hits: List[Dict[str, str]] = []
+    seen = set()
+    for ent in entries:
+        p_key = _normalize_partner_key(ent["partner"])
+        if len(p_key) < 2:
+            continue
+        for bl_name, keys in bl_index:
+            if p_key in keys:
+                dedupe_key = (ent["partner"].lower(), ent["note"])
+                if dedupe_key not in seen:
+                    seen.add(dedupe_key)
+                    hits.append(
+                        {
+                            "partner": ent["partner"],
+                            "note": ent["note"],
+                            "matched_brand": bl_name,
+                        }
+                    )
+                break
+    return hits
+
+
 def evaluate_brand_events(
     brand_row: Dict[str, Any],
     brand_events: List[Dict[str, Any]],
