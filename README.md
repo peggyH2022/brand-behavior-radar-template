@@ -49,12 +49,14 @@
 
 ### 步驟 3：設定 GitHub Secrets（僅 3 個必填，免設 Gmail 即可跑！）
 進入你新建的 Private Repo：**Settings → Secrets and variables → Actions → Secrets**：
-- `GEMINI_API_KEY`：你的 Gemini API Key
+- `GEMINI_API_KEY_FREE`：你的免費 Gemini API Key（必填；向後相容舊 `GEMINI_API_KEY`，刪掉舊鍵後仍可完全獨立運作）
 - `GOOGLE_SERVICE_ACCOUNT_JSON`：Service Account 完整 JSON 內容
 - `SPREADSHEET_ID`：空白 Google 試算表 ID
+- `GEMINI_API_KEY_PAID`（選填）：若有另一把綁定抵用金的付費 Key 可填入；退訂或無抵用金時留空或刪除即可
 
 > 💡 **選填功能（都在 `Variables` 分頁設定，不是 `Secrets`）**：
-> - `TIER_MODE`：未設定預設 `FREE`（免費省額度）；若綁定付費抵用金可設 `PRO` 或 `AUTO`（`PRO` 會額外啟用早年區間深化回補，遇連續 `429` 或額度異常自動降級回 `FREE`）。
+> - `USE_PAID_FALLBACK`：預設 `false`（嚴格只跑免費 Key 不扣費）；設為 `true` 且已填不同把 `GEMINI_API_KEY_PAID` 時，僅於免費 Key 輪巡遇 HTTP `429`／`503` 全部失敗時才改用付費 Key 重試最多 1 次。
+> - `TIER_MODE`：未設定預設 `FREE`（免費省額度）；若搭配抵用金加速可設 `PRO` 或 `AUTO`（`PRO` 會額外啟用早年區間深化回補，遇連續 `429` 或額度異常自動降級回 `FREE`）。
 > - `TIME_DECAY_MODE`：預設 `STANDARD`（普世時間衰減＋累犯不打折＋留校察看）；若偏好永久不打折可設 `STRICT`。
 > - `ENABLE_EMAIL`：公開範本預設 `false`（免設 Gmail 帳密，直接看 GAS 私人網頁最輕鬆）；若也想收日報／週六電子報，再設 `ENABLE_EMAIL=true` 並於 `Secrets` 補上 `GMAIL_USER`、`GMAIL_APP_PASSWORD`、`RECIPIENT_EMAIL`。
 > - 🔍 **十年體檢工具**：內建 [`docs/deep_research_prompt.md`](docs/deep_research_prompt.md)，搭配 GAS 網頁「📥 匯入 Deep Research」分頁可一次補齊多個老牌企業 10～15 年歷史並自動去重重算。

@@ -87,6 +87,9 @@ jobs:
           MAX_BATCHES: ${{ inputs.max_batches }}
           TIER_MODE: ${{ inputs.tier_mode != 'inherit' && inputs.tier_mode || vars.TIER_MODE || 'FREE' }}
           TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
+          USE_PAID_FALLBACK: ${{ vars.USE_PAID_FALLBACK || 'false' }}
+          GEMINI_API_KEY_FREE: ${{ secrets.GEMINI_API_KEY_FREE }}
+          GEMINI_API_KEY_PAID: ${{ secrets.GEMINI_API_KEY_PAID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}

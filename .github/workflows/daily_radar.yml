@@ -51,6 +51,9 @@ jobs:
           TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
           # 公開模板預設關閉寄信（免設定 Gmail 即可直接跑）；想收信請設 Variable ENABLE_EMAIL=true 並填 Gmail Secrets
           ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
+          USE_PAID_FALLBACK: ${{ vars.USE_PAID_FALLBACK || 'false' }}
+          GEMINI_API_KEY_FREE: ${{ secrets.GEMINI_API_KEY_FREE }}
+          GEMINI_API_KEY_PAID: ${{ secrets.GEMINI_API_KEY_PAID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}

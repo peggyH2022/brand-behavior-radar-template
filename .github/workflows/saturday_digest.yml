@@ -29,6 +29,9 @@ jobs:
           TIER_MODE: ${{ vars.TIER_MODE || 'FREE' }}
           TIME_DECAY_MODE: ${{ vars.TIME_DECAY_MODE || 'STANDARD' }}
           ENABLE_EMAIL: ${{ vars.ENABLE_EMAIL || 'false' }}
+          USE_PAID_FALLBACK: ${{ vars.USE_PAID_FALLBACK || 'false' }}
+          GEMINI_API_KEY_FREE: ${{ secrets.GEMINI_API_KEY_FREE }}
+          GEMINI_API_KEY_PAID: ${{ secrets.GEMINI_API_KEY_PAID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
