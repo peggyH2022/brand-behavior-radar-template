@@ -861,6 +861,7 @@
         var privacyNegAll = 0;
         var privacyNegRecent5 = 0;
         var hasRecent5MajorNeg = false;
+        var hasAnyMajorNeg = false;
         var evDetails = [];
         for (var k = 0; k < bEvs.length; k++) {
           var cat = String(bEvs[k].Category || '').trim();
@@ -891,7 +892,7 @@
             privacyNegAll += 1;
             if (!priorOwner && age <= 5) { privacyNegRecent5 += 1; }
           }
-          if (MAJOR_NEGATIVE_CATEGORIES_PUB[cat] && !priorOwner && age <= 5) { hasRecent5MajorNeg = true; }
+          if (MAJOR_NEGATIVE_CATEGORIES_PUB[cat]) { hasAnyMajorNeg = true; if (!priorOwner && age <= 5) { hasRecent5MajorNeg = true; } }
           evDetails.push({
             ev: bEvs[k], cat: cat, yearKey: yearKey, rawDelta: rawDelta, mult: mult,
             decay: decayInfo.factor, isRecidivist: decayInfo.isRecidivist, isPriorOwner: priorOwner,
@@ -919,6 +920,8 @@
         }
 
         var finalScore = Math.round(60 + negTotal + posTotalCapped);
+        var existingFlag = String(b.Red_Flag_Status || 'NORMAL').trim().toUpperCase() || 'NORMAL';
+        var existingReason = String(b.Red_Flag_Reason || '').trim();
         var redFlag = 'NORMAL';
         var redReason = '';
         var privLim = userLimits.privacyNegligence || 5;
@@ -928,6 +931,8 @@
           if (fsSupAll >= userLimits.supplier) { sReasons.push('食安監督不周累計 ' + fsSupAll + ' 次（達 ' + userLimits.supplier + ' 次紅線）'); }
           if (privacyNegAll >= privLim) { sReasons.push('隱私資安疏失累計 ' + privacyNegAll + ' 次（達 ' + privLim + ' 次紅線）'); }
           if (sReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = sReasons.join('；'); }
+          else if (existingFlag === 'BLACKLISTED') { redFlag = 'BLACKLISTED'; redReason = existingReason; }
+          else if (existingFlag === 'PROBATION' && existingReason) { redFlag = 'BLACKLISTED'; redReason = existingReason.replace(/^留校察看：/, '').trim(); }
         } else {
           var aReasons = [];
           var hReasons = [];
@@ -939,8 +944,20 @@
           else if (fsSupAll >= userLimits.supplier) { hReasons.push('食安監督不周歷史累計 ' + fsSupAll + ' 次（近 5 年僅 ' + fsSupRecent5 + ' 次）'); }
           if (privacyNegRecent5 >= privLim) { aReasons.push('近 5 年隱私資安疏失累計 ' + privacyNegRecent5 + ' 次（達 ' + privLim + ' 次紅線）'); }
           else if (privacyNegAll >= privLim) { hReasons.push('隱私資安疏失歷史累計 ' + privacyNegAll + ' 次（近 5 年僅 ' + privacyNegRecent5 + ' 次）'); }
+          var manualTeamChange = existingReason.indexOf('換團隊') !== -1;
           if (aReasons.length > 0) { redFlag = 'BLACKLISTED'; redReason = aReasons.join('；'); }
+          else if ((existingFlag === 'PROBATION' || manualTeamChange) && !hasRecent5MajorNeg) { redFlag = 'PROBATION'; redReason = existingReason || '留校察看：近 5 年無重大負面紀錄，持續觀察'; }
           else if (hReasons.length > 0) { redFlag = 'PROBATION'; redReason = '留校察看：' + hReasons.join('；') + '，但近 5 年無達標重大紅線紀錄，持續觀察'; }
+          else if (existingFlag === 'BLACKLISTED') {
+            if (hasAnyMajorNeg && !hasRecent5MajorNeg) {
+              redFlag = 'PROBATION';
+              var cleanOld = existingReason.replace(/^留校察看：/, '').trim();
+              redReason = cleanOld ? ('留校察看（曾觸發紅線，近 5 年無重大負面）：' + cleanOld) : '留校察看：近 5 年無重大負面紀錄，持續觀察';
+            } else {
+              redFlag = 'BLACKLISTED';
+              redReason = existingReason;
+            }
+          }
         }
 
         var g = String(b.Parent_Group || '').trim();
