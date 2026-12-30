@@ -13,8 +13,11 @@ TZ_TAIPEI = timezone(timedelta(hours=8))
 ALERT_KEYWORDS = (
     "食安", "下架", "裁罰", "違規", "過期", "黑心", "爭議", "道歉", "外洩", "回收",
     "檢驗", "賠償", "退換貨", "良心", "詐欺", "污染", "職災", "欠薪", "霸凌", "性騷",
-    "自主回収", "行政処分", "不祥事", "炎上", "謝罪", "流出",
+    "誇大", "廣告不實", "標示", "退訂", "假促銷", "暗黑", "駭客", "外流", "勒索",
+    "盜用", "掏空", "賄賂", "包庇", "濫訴",
+    "自主回収", "行政処分", "不祥事", "炎上", "謝罪", "流出", "景品表示法", "不正", "漏洩", "ハッキング",
     "scandal", "privacy", "fine", "lawsuit", "recall", "apology", "leak", "breach",
+    "hack", "ransomware", "misleading", "false advertising", "dark pattern", "fraud", "bribery",
 )
 
 

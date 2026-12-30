@@ -1,9 +1,15 @@
 import urllib.parse
 from typing import Dict, List
 import feedparser
+import requests
 
 
-def _fetch_google_news_rss(query: str, lang_region: str, max_items: int = 8) -> List[Dict]:
+def _fetch_google_news_rss(
+    query: str,
+    lang_region: str,
+    max_items: int = 8,
+    timeout: int = 12,
+) -> List[Dict]:
     if lang_region == "ja":
         hl, gl, ceid = "ja", "JP", "JP:ja"
     elif lang_region == "en-US":
@@ -13,7 +19,20 @@ def _fetch_google_news_rss(query: str, lang_region: str, max_items: int = 8) -> 
 
     encoded = urllib.parse.quote(query)
     url = f"https://news.google.com/rss/search?q={encoded}&hl={hl}&gl={gl}&ceid={ceid}"
-    feed = feedparser.parse(url)
+    try:
+        resp = requests.get(
+            url,
+            headers={"User-Agent": "BrandBehaviorRadar/1.0"},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        feed = feedparser.parse(resp.content)
+    except requests.RequestException as exc:
+        print(f"[NewsFetcher] ⚠️ RSS 抓取逾時或失敗 ({lang_region}, query={query[:30]}): {exc}")
+        return []
+    except Exception as exc:
+        print(f"[NewsFetcher] ⚠️ RSS 解析異常 ({lang_region}, query={query[:30]}): {exc}")
+        return []
     results = []
     for entry in feed.entries[:max_items]:
         source_name = ""

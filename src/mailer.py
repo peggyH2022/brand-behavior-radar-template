@@ -1,7 +1,8 @@
+import html as _html
 import os
 import smtplib
 from email.message import EmailMessage
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from scoring_engine import (
     ANNUAL_POSITIVE_CAP,
     classify_group_taint,
@@ -9,6 +10,23 @@ from scoring_engine import (
     get_time_decay_mode,
     match_blacklisted_partners,
 )
+
+
+def _esc(val: Any) -> str:
+    return _html.escape(str("" if val is None else val), quote=True)
+
+
+def _safe_url(url: Any) -> str:
+    u = str("" if url is None else url).strip()
+    if u.lower().startswith(("http://", "https://")):
+        return _html.escape(u, quote=True)
+    return ""
+
+
+def _render_source_link(url: Any, name: Any, default_label: str = "來源") -> str:
+    label = _esc(name or default_label)
+    safe = _safe_url(url)
+    return f"<a href='{safe}'>{label}</a>" if safe else label
 
 def is_email_enabled() -> bool:
     raw = os.environ.get("ENABLE_EMAIL", "true").strip().lower()
@@ -60,7 +78,7 @@ def build_daily_email_html(
     pending_count: int,
 ) -> str:
     sections = [
-        f"<h2>📡 品牌行為觀察雷達日報 ({date_str})</h2>",
+        f"<h2>📡 品牌行為觀察雷達日報 ({_esc(date_str)})</h2>",
         f"<p style='color:#555;'>目前待回補歷史品牌剩餘：<b>{pending_count}</b> 家</p>",
     ]
 
@@ -69,20 +87,21 @@ def build_daily_email_html(
         for item in backfill_results:
             b = item["brand"]
             evs = item["events"]
-            badge = "🚫 黑名單" if b.get("Red_Flag_Status") == "BLACKLISTED" else f"目前總分：{b.get('Current_Score')}"
+            badge = "🚫 黑名單" if b.get("Red_Flag_Status") == "BLACKLISTED" else f"目前總分：{_esc(b.get('Current_Score'))}"
             sections.append(
                 f"<div style='border-left:4px solid #2b6cb0;padding:8px 12px;margin-bottom:14px;background:#f8fafc;'>"
-                f"<strong>{b['Brand_Name']}</strong>（{b['Parent_Group']}）｜<b>{badge}</b><br>"
-                f"<span style='font-size:12px;color:#666;'>關聯品牌：{b.get('Affiliates', '')}</span><ul>"
+                f"<strong>{_esc(b.get('Brand_Name'))}</strong>（{_esc(b.get('Parent_Group'))}）｜<b>{badge}</b><br>"
+                f"<span style='font-size:12px;color:#666;'>關聯品牌：{_esc(b.get('Affiliates', ''))}</span><ul>"
             )
             if not evs:
                 sections.append("<li>本次檢索暫無符合計分門檻之重大歷史事件（維持基準分）。</li>")
             for ev in evs:
+                link_html = _render_source_link(ev.get("source_url"), ev.get("source_name"))
                 sections.append(
-                    f"<li><b>[{ev['event_year']}] {ev['category']}（{ev['score_delta']:+d} 分）</b><br>"
-                    f"事件：{ev['what_happened']}<br>"
-                    f"處理態度：{ev['response_attitude']}<br>"
-                    f"來源：<a href='{ev['source_url']}'>{ev['source_name']}</a></li>"
+                    f"<li><b>[{_esc(ev.get('event_year'))}] {_esc(ev.get('category'))}（{int(ev.get('score_delta', 0)):+d} 分）</b><br>"
+                    f"事件：{_esc(ev.get('what_happened'))}<br>"
+                    f"處理態度：{_esc(ev.get('response_attitude'))}<br>"
+                    f"來源：{link_html}</li>"
                 )
             sections.append("</ul></div>")
 
@@ -91,21 +110,23 @@ def build_daily_email_html(
         for item in monitoring_hits:
             b = item["brand"]
             for ev in item["events"]:
+                link_html = _render_source_link(ev.get("source_url"), ev.get("source_name"))
                 sections.append(
                     f"<div style='border-left:4px solid #dd6b20;padding:8px 12px;margin-bottom:10px;background:#fffaf0;'>"
-                    f"<strong>{b['Brand_Name']}</strong>｜<b>{ev['category']}（{ev['score_delta']:+d} 分）</b><br>"
-                    f"事件：{ev['what_happened']}<br>處理態度：{ev['response_attitude']}<br>"
-                    f"來源：<a href='{ev['source_url']}'>{ev['source_name']}</a></div>"
+                    f"<strong>{_esc(b.get('Brand_Name'))}</strong>｜<b>{_esc(ev.get('category'))}（{int(ev.get('score_delta', 0)):+d} 分）</b><br>"
+                    f"事件：{_esc(ev.get('what_happened'))}<br>處理態度：{_esc(ev.get('response_attitude'))}<br>"
+                    f"來源：{link_html}</div>"
                 )
 
     if unlisted_alerts:
         sections.append("<h3>⚠️ 名單外重大突發警報（建議考慮納入監督）</h3>")
         for a in unlisted_alerts:
+            link_html = _render_source_link(a.get("source_url"), a.get("source_name"))
             sections.append(
                 f"<div style='border-left:4px solid #e53e3e;padding:8px 12px;margin-bottom:10px;background:#fff5f5;'>"
-                f"<strong>{a['brand_name']}</strong>（{a['event_year']}）<br>"
-                f"事件：{a['what_happened']}<br>處理態度：{a['response_attitude']}<br>"
-                f"來源：<a href='{a['source_url']}'>{a['source_name']}</a></div>"
+                f"<strong>{_esc(a.get('brand_name'))}</strong>（{_esc(a.get('event_year'))}）<br>"
+                f"事件：{_esc(a.get('what_happened'))}<br>處理態度：{_esc(a.get('response_attitude'))}<br>"
+                f"來源：{link_html}</div>"
             )
 
     return "".join(sections)
@@ -116,11 +137,11 @@ def _render_partner_alerts(brand_row: Dict, all_brands: List[Dict]) -> str:
         return ""
     blocks = []
     for h in hits:
-        note_part = f" — {h['note']}" if h.get("note") else ""
+        note_part = f" — {_esc(h['note'])}" if h.get("note") else ""
         blocks.append(
             f"<div style='margin-top:4px;padding:4px 8px;border-radius:5px;background:#f1f5f9;"
             f"border-left:3px solid #64748b;color:#475569;font-size:12px;'>"
-            f"🔗 深度合作提醒：與 <b>{h['partner']}</b>（黑名單）有合作{note_part}（不影響評分）</div>"
+            f"🔗 深度合作提醒：與 <b>{_esc(h['partner'])}</b>（黑名單）有合作{note_part}（不影響評分）</div>"
         )
     return "".join(blocks)
 
@@ -140,7 +161,7 @@ def _render_brand_history(
     lines = ["<ul style='margin:4px 0 0 18px;padding:0;font-size:13px;'>"]
     for det in eval_res["event_details"]:
         ev = det["event"]
-        cat = det["category"]
+        cat = _esc(det["category"])
         raw_delta = det["raw_delta"]
         mult = det["weight_mult"]
         decay = det["decay_factor"]
@@ -156,12 +177,10 @@ def _render_brand_history(
                 f" <span style='color:#b7791f;font-size:12px;'>"
                 f"（該年正面加分已達 +{ANNUAL_POSITIVE_CAP:g} 上限，原計 +{raw_tot:g}）</span>"
             )
-        url = ev.get("Source_URL", "")
-        src = ev.get("Source_Name", "來源")
-        link_html = f"<a href='{url}'>{src}</a>" if url else src
+        link_html = _render_source_link(ev.get("Source_URL", ""), ev.get("Source_Name", "來源"))
         lines.append(
-            f"<li><b>[{det['event_year']}] {cat}</b>{prior_tag}（原始 {raw_delta:+.0f} × {mult} × {decay:g}{recid_note} = <b>{eff:+.1f}</b>）{cap_note}："
-            f"{ev.get('What_Happened', '')}｜{link_html}</li>"
+            f"<li><b>[{_esc(det['event_year'])}] {cat}</b>{prior_tag}（原始 {raw_delta:+.0f} × {mult} × {decay:g}{recid_note} = <b>{eff:+.1f}</b>）{cap_note}："
+            f"{_esc(ev.get('What_Happened', ''))}｜{link_html}</li>"
         )
     lines.append("</ul>")
     return "".join(lines)
@@ -187,7 +206,7 @@ def build_saturday_email_html(
     pending = [b for b in brands if b.get("Status") == "PENDING_BACKFILL"]
     monitored = [b for b in brands if b.get("Status") != "PENDING_BACKFILL"]
 
-    html = [f"<h2>📊 週六品牌消費雷達彙整（{date_str}）</h2>"]
+    html = [f"<h2>📊 週六品牌消費雷達彙整（{_esc(date_str)}）</h2>"]
 
     # 若仍有待回補品牌：建檔中模式，暫不歸類黑／超亮，僅依分數排序並展開歷程
     if pending:
@@ -208,8 +227,8 @@ def build_saturday_email_html(
             flag = " 🚫[黑名單]" if rf == "BLACKLISTED" else (" 🟡[留校察看]" if rf == "PROBATION" else "")
             html.append(
                 f"<div style='border:1px solid #e2e8f0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
-                f"<b>{b['Brand_Name']}</b>（集團：{b.get('Parent_Group', '')}）｜"
-                f"分數：<b>{b.get('Current_Score', 60)}</b>（累計 {ev_count} 筆事件）{flag}"
+                f"<b>{_esc(b.get('Brand_Name'))}</b>（集團：{_esc(b.get('Parent_Group', ''))}）｜"
+                f"分數：<b>{_esc(b.get('Current_Score', 60))}</b>（累計 {ev_count} 筆事件）{flag}"
                 f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}"
                 f"</div>"
@@ -250,9 +269,9 @@ def build_saturday_email_html(
                 ev_count = len(b_evs)
                 html.append(
                     f"<div style='border:1px solid #feb2b2;background:#fff5f5;padding:10px;margin-bottom:8px;border-radius:6px;'>"
-                    f"<b>{b['Brand_Name']}</b>｜總分：<b>{b['Current_Score']}</b>（累計 {ev_count} 筆事件）｜食安累計：{b['Food_Safety_Count']} 次<br>"
-                    f"紅線原因：{b.get('Red_Flag_Reason', '')}<br>"
-                    f"<span style='color:#9b2c2c;'><b>連帶避雷子公司／旗下品牌：</b>{b.get('Affiliates', '無')}</span>"
+                    f"<b>{_esc(b.get('Brand_Name'))}</b>｜總分：<b>{_esc(b.get('Current_Score'))}</b>（累計 {ev_count} 筆事件）｜食安累計：{_esc(b.get('Food_Safety_Count'))} 次<br>"
+                    f"紅線原因：{_esc(b.get('Red_Flag_Reason', ''))}<br>"
+                    f"<span style='color:#9b2c2c;'><b>連帶避雷子公司／旗下品牌：</b>{_esc(b.get('Affiliates', '無'))}</span>"
                     f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
                 )
 
@@ -263,8 +282,8 @@ def build_saturday_email_html(
                 ev_count = len(b_evs)
                 html.append(
                     f"<div style='border-left:4px solid #d69e2e;background:#fffff0;padding:8px 12px;margin-bottom:8px;border-radius:6px;'>"
-                    f"<b>{b['Brand_Name']}</b>｜總分：<b>{b['Current_Score']}</b>（累計 {ev_count} 筆事件）｜食安累計：{b['Food_Safety_Count']} 次<br>"
-                    f"觀察說明：{b.get('Red_Flag_Reason', '')}"
+                    f"<b>{_esc(b.get('Brand_Name'))}</b>｜總分：<b>{_esc(b.get('Current_Score'))}</b>（累計 {ev_count} 筆事件）｜食安累計：{_esc(b.get('Food_Safety_Count'))} 次<br>"
+                    f"觀察說明：{_esc(b.get('Red_Flag_Reason', ''))}"
                     f"{_render_partner_alerts(b, brands)}"
                     f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
                 )
@@ -275,7 +294,7 @@ def build_saturday_email_html(
             ev_count = len(b_evs)
             html.append(
                 f"<div style='border-left:4px solid #dd6b20;padding:8px 12px;margin-bottom:8px;background:#fffaf0;'>"
-                f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜關聯品牌：{b.get('Affiliates', '')}"
+                f"<b>{_esc(b.get('Brand_Name'))}</b>：{_esc(b.get('Current_Score'))} 分（累計 {ev_count} 筆事件）｜關聯品牌：{_esc(b.get('Affiliates', ''))}"
                 f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
@@ -287,7 +306,7 @@ def build_saturday_email_html(
             taint = taint_by_bid.get(str(b.get("Brand_ID", "")).strip(), {})
             taint_warn = ""
             if taint.get("level") == "weak":
-                srcs = "、".join(taint.get("sources", []))
+                srcs = _esc("、".join(taint.get("sources", [])))
                 taint_warn = (
                     f" <span style='background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:12px;'>"
                     f"⚠️ 弱關聯集團提醒：同集團另有負面紀錄（{srcs}），請自行斟酌</span>"
@@ -297,7 +316,7 @@ def build_saturday_email_html(
             ev_count = len(b_evs)
             html.append(
                 f"<div style='border-left:4px solid #2f855a;padding:8px 12px;margin-bottom:8px;background:#f0fff4;'>"
-                f"<b>{b['Brand_Name']}</b>：{b['Current_Score']} 分（累計 {ev_count} 筆事件）｜所屬集團：{g}{taint_warn}{g_warn}"
+                f"<b>{_esc(b.get('Brand_Name'))}</b>：{_esc(b.get('Current_Score'))} 分（累計 {ev_count} 筆事件）｜所屬集團：{_esc(g)}{taint_warn}{g_warn}"
                 f"{_render_partner_alerts(b, brands)}"
                 f"{_render_brand_history(b, b_evs, weights, decay_mode=mode)}</div>"
             )
@@ -305,7 +324,7 @@ def build_saturday_email_html(
     mode_label = "普世時間衰減（0-3年 1.0x / 4-7年 0.6x / >7年 0.3x，累犯不打折）" if mode == "STANDARD" else "嚴格記帳（所有舊聞永久 1.0x）"
     html.append(f"<p style='font-size:12px;color:#718096;margin-top:16px;'>時間衰減模式：{mode_label}</p>")
     if weights:
-        w_text = "、".join(f"{k}×{v}" for k, v in weights.items())
+        w_text = "、".join(f"{_esc(k)}×{v}" for k, v in weights.items())
         html.append(f"<p style='font-size:12px;color:#718096;margin-top:4px;'>本次套用權重倍率：{w_text}</p>")
 
     return "".join(html)
