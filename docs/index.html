@@ -170,6 +170,56 @@
     .badge-good { background: #dcfce7; color: #15803d; }
     .badge-warn { background: #fef3c7; color: #b45309; }
     .badge-gray { background: #e2e8f0; color: #475569; }
+    .badge-new {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-left: 6px;
+      background: #ea580c;
+      color: #ffffff;
+      vertical-align: middle;
+    }
+    .unread-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-left: 4px solid #ea580c;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: #9a3412;
+    }
+    .unread-banner.active-filter { background: #ffedd5; border-color: #fb923c; }
+    .unread-trigger {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+    }
+    .unread-pill-hint {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #fdba74;
+      color: #c2410c;
+    }
     .score-pill {
       font-size: 15px;
       font-weight: 700;
@@ -334,6 +384,7 @@
 
     <div id="panel-radar" class="panel active">
       <div id="modeBanner"></div>
+      <div id="unreadBanner"></div>
       <div class="filters">
         <input type="text" id="searchInput" placeholder="搜尋品牌、母集團、關聯子公司或事件關鍵字..." oninput="renderRadar()">
         <select id="categoryFilter" onchange="renderRadar()">
@@ -341,6 +392,7 @@
         </select>
         <select id="groupFilter" onchange="renderRadar()">
           <option value="all">全部狀態</option>
+          <option value="unread">🔔 僅看有新收錄</option>
           <option value="blacklisted">🚫 黑名單</option>
           <option value="probation">🟡 留校察看（PROBATION）</option>
           <option value="low">⚠️ 低分警戒（&lt; 40）</option>
@@ -448,6 +500,10 @@
 
   <script>
     var PREFS_KEY = 'bbr_public_prefs_v1';
+    var LAST_READ_STORAGE_KEY = 'bbr_public_last_read_at_v1';
+    var UNREAD_DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+    var unreadFilterOnly = false;
+    var memoryLastReadIso = null;
     var CUSTOM_BRANDS_KEY = 'bbr_public_custom_brands_v1';
 
     var DEFAULT_WEIGHT_DEFS = [
@@ -820,8 +876,110 @@
       return hits;
     }
 
+    function _pad2Pub(n) { return n < 10 ? ('0' + n) : String(n); }
+
+    function _parseRecordedAtMsPub(val) {
+      if (val === null || val === undefined || val === '') { return null; }
+      if (typeof val === 'number') { return isFinite(val) ? val : null; }
+      var s = String(val).trim();
+      if (!s) { return null; }
+      var m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+      if (m) {
+        var yr = parseInt(m[1], 10);
+        var mo = parseInt(m[2], 10);
+        var dy = parseInt(m[3], 10);
+        var hh = m[4] !== undefined ? parseInt(m[4], 10) : 0;
+        var mm = m[5] !== undefined ? parseInt(m[5], 10) : 0;
+        var ss = m[6] !== undefined ? parseInt(m[6], 10) : 0;
+        if (mo < 1 || mo > 12 || dy < 1 || dy > 31 || hh > 23 || mm > 59 || ss > 59) { return null; }
+        var iso = yr + '-' + _pad2Pub(mo) + '-' + _pad2Pub(dy) + 'T' + _pad2Pub(hh) + ':' + _pad2Pub(mm) + ':' + _pad2Pub(ss) + '+08:00';
+        var parsedLocal = Date.parse(iso);
+        return isNaN(parsedLocal) ? null : parsedLocal;
+      }
+      var parsed = Date.parse(s);
+      return isNaN(parsed) ? null : parsed;
+    }
+
+    function _readLastReadIsoPub() {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          var stored = localStorage.getItem(LAST_READ_STORAGE_KEY);
+          if (stored) { return stored; }
+        }
+      } catch (e) {}
+      return memoryLastReadIso;
+    }
+
+    function _writeLastReadIsoPub(isoStr) {
+      memoryLastReadIso = isoStr;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          localStorage.setItem(LAST_READ_STORAGE_KEY, isoStr);
+        }
+      } catch (e) {}
+    }
+
+    function _getUnreadCutoffInfoPub(nowMs) {
+      var stored = _readLastReadIsoPub();
+      if (stored) {
+        var parsed = Date.parse(stored);
+        if (!isNaN(parsed)) { return { cutoffMs: parsed, isFirstVisit: false }; }
+      }
+      return { cutoffMs: nowMs - UNREAD_DEFAULT_WINDOW_MS, isFirstVisit: true };
+    }
+
+    function _isEventUnreadPub(ev, cutoffInfo, nowMs) {
+      if (!ev) { return false; }
+      var recMs = _parseRecordedAtMsPub(ev.Recorded_At);
+      if (recMs === null) { return false; }
+      if (cutoffInfo.isFirstVisit) { return recMs >= cutoffInfo.cutoffMs && recMs <= (nowMs + 86400000); }
+      return recMs > cutoffInfo.cutoffMs;
+    }
+
+    function toggleUnreadFilter() {
+      unreadFilterOnly = !unreadFilterOnly;
+      renderRadar();
+    }
+
+    function markAllEventsRead() {
+      _writeLastReadIsoPub(new Date().toISOString());
+      unreadFilterOnly = false;
+      renderRadar();
+      showToast('✅ 已將目前所有新收錄事件標記為已讀。');
+    }
+
+    function renderUnreadBanner(state) {
+      var el = document.getElementById('unreadBanner');
+      if (!el) { return; }
+      var totalUnread = state && state.totalUnreadEvents ? state.totalUnreadEvents : 0;
+      var brandCnt = state && state.unreadBrandCount ? state.unreadBrandCount : 0;
+      if (totalUnread <= 0) {
+        unreadFilterOnly = false;
+        el.innerHTML = '';
+        return;
+      }
+      var cls = 'unread-banner' + (unreadFilterOnly ? ' active-filter' : '');
+      var hintText = unreadFilterOnly ? '已篩選未讀品牌・點此恢復全部' : '點擊篩選未讀品牌';
+      var html = '<div class="' + cls + '">';
+      html += '<button type="button" class="unread-trigger" onclick="toggleUnreadFilter()">';
+      html += '<span>🔔 新收錄 <b>' + escHtml(totalUnread) + '</b> 筆事件（涉及 <b>' + escHtml(brandCnt) + '</b> 個品牌）</span>';
+      html += '<span class="unread-pill-hint">' + escHtml(hintText) + '</span>';
+      html += '</button>';
+      html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">';
+      if (unreadFilterOnly) {
+        html += '<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="toggleUnreadFilter()">顯示全部</button>';
+      }
+      html += '<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px;border-color:#fdba74;color:#9a3412;" onclick="markAllEventsRead()">✓ 標記全部已讀</button>';
+      html += '</div></div>';
+      el.innerHTML = html;
+    }
+
     function computeState() {
       var allBrands = baseBrands.concat(customBrands);
+      var nowMs = Date.now();
+      var unreadCutoff = _getUnreadCutoffInfoPub(nowMs);
+      var totalUnreadEvents = 0;
+      var unreadBrandCount = 0;
       var eventsByBrand = {};
       for (var e = 0; e < baseEvents.length; e++) {
         var bid = String(baseEvents[e].Brand_ID || '').trim();
@@ -862,6 +1020,7 @@
         var privacyNegRecent5 = 0;
         var hasRecent5MajorNeg = false;
         var hasAnyMajorNeg = false;
+        var brandUnreadCount = 0;
         var evDetails = [];
         for (var k = 0; k < bEvs.length; k++) {
           var cat = String(bEvs[k].Category || '').trim();
@@ -893,10 +1052,12 @@
             if (!priorOwner && age <= 5) { privacyNegRecent5 += 1; }
           }
           if (MAJOR_NEGATIVE_CATEGORIES_PUB[cat]) { hasAnyMajorNeg = true; if (!priorOwner && age <= 5) { hasRecent5MajorNeg = true; } }
+          var isUnread = _isEventUnreadPub(bEvs[k], unreadCutoff, nowMs);
+          if (isUnread) { brandUnreadCount += 1; totalUnreadEvents += 1; }
           evDetails.push({
             ev: bEvs[k], cat: cat, yearKey: yearKey, rawDelta: rawDelta, mult: mult,
             decay: decayInfo.factor, isRecidivist: decayInfo.isRecidivist, isPriorOwner: priorOwner,
-            isPositive: isPos, yearPositiveCapped: false, yearPositiveRawTotal: null, eff: eff
+            isPositive: isPos, isUnread: isUnread, yearPositiveCapped: false, yearPositiveRawTotal: null, eff: eff
           });
         }
 
@@ -970,6 +1131,7 @@
           }
         }
 
+        if (brandUnreadCount > 0) { unreadBrandCount += 1; }
         items.push({
           raw: b,
           events: bEvs,
@@ -979,6 +1141,7 @@
           redFlag: redFlag,
           redReason: redReason,
           parentGroup: g,
+          unreadCount: brandUnreadCount,
           taintLevel: 'none',
           taintSources: [],
           partnerAlerts: []
@@ -994,7 +1157,7 @@
         items[t].partnerAlerts = _matchBlacklistedPartnersPub(items[t], items);
       }
 
-      return { items: items, blacklistedGroups: blacklistedGroups, groupMinScore: groupMinScore };
+      return { items: items, blacklistedGroups: blacklistedGroups, groupMinScore: groupMinScore, totalUnreadEvents: totalUnreadEvents, unreadBrandCount: unreadBrandCount };
     }
 
     function populateCategories() {
@@ -1066,8 +1229,10 @@
         var negSum = 0;
         var posByYear = {};
         var hasCapped = false;
+        var groupUnreadCount = 0;
         for (var j = 0; j < arr.length; j++) {
           var it = arr[j];
+          if (it.isUnread) { groupUnreadCount += 1; }
           if (it.isPositive && it.eff > 0) {
             var yk = it.yearKey || 'UNKNOWN';
             posByYear[yk] = Math.round(((posByYear[yk] || 0) + it.eff) * 10) / 10;
@@ -1086,7 +1251,7 @@
             }
           }
         }
-        result.push({ key: def.key, title: def.title, items: arr, totalEff: Math.round((negSum + posSumCapped) * 10) / 10, hasCapped: hasCapped });
+        result.push({ key: def.key, title: def.title, items: arr, totalEff: Math.round((negSum + posSumCapped) * 10) / 10, hasCapped: hasCapped, unreadCount: groupUnreadCount });
       }
       return result;
     }
@@ -1135,6 +1300,7 @@
     function renderRadar() {
       var state = computeState();
       renderStats(state);
+      renderUnreadBanner(state);
 
       document.getElementById('modeBanner').innerHTML =
         '<div class="banner banner-info"><b>🧪 概念互動 Demo（以下為 6 組虛構示範品牌）</b> — 涵蓋超亮正面、0 事件 60 分、低分警戒、黑名單與「同集團連坐排除超亮」案例。切換至「我的價值觀」即可即時試調權重與紅線！</div>';
@@ -1151,7 +1317,9 @@
         var isBl = it.redFlag === 'BLACKLISTED';
         var isStrongTainted = it.taintLevel === 'strong';
 
+        if (unreadFilterOnly && !(it.unreadCount > 0)) { continue; }
         if (catFilter && String(b.Category || '') !== catFilter) { continue; }
+        if (groupFilter === 'unread' && !(it.unreadCount > 0)) { continue; }
         if (groupFilter === 'blacklisted' && !isBl) { continue; }
         if (groupFilter === 'probation' && it.redFlag !== 'PROBATION') { continue; }
         if (groupFilter === 'low' && (isBl || it.redFlag === 'PROBATION' || b._isSimulated || it.score >= 40)) { continue; }
@@ -1214,6 +1382,9 @@
         } else if (!isBlRow && isWeakTaintedRow) {
           badges += '<span class="badge badge-warn">⚠️ 同集團另有負面紀錄（弱關聯：' + escHtml((item.taintSources || []).join('、')) + '），請自行斟酌</span>';
         }
+        if (item.unreadCount && item.unreadCount > 0) {
+          badges += '<span class="badge-new">新收錄 ' + escHtml(item.unreadCount) + '</span>';
+        }
 
         html += '<div class="' + cardClass + '">';
         html += '<div class="brand-top"><div>';
@@ -1264,7 +1435,7 @@
               var scoreText = (grp.totalEff > 0 ? ('+' + grp.totalEff) : String(grp.totalEff)) + ' 分' + (grp.hasCapped ? '（含年上限）' : '');
               var scoreCls = grp.totalEff > 0 ? 'ev-score-pos' : (grp.totalEff < 0 ? 'ev-score-neg' : 'ev-score-zero');
               html += '<div class="ev-group"><button type="button" class="ev-group-head" onclick="toggleEventGroup(\'' + escHtml(bid) + '\', \'' + escHtml(grp.key) + '\')">';
-              html += '<span>' + (gOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + '</span>';
+              html += '<span>' + (gOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + (grp.unreadCount > 0 ? ('<span class="badge-new">新收錄 ' + escHtml(grp.unreadCount) + '</span>') : '') + '</span>';
               html += '<span class="weight-group-meta"><span>' + escHtml(grp.items.length) + ' 則</span><span class="ev-score-pill ' + scoreCls + '">' + escHtml(scoreText) + '</span></span></button>';
               if (gOpen) {
                 html += '<div class="ev-group-body">';
@@ -1276,6 +1447,8 @@
                   var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
                   var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
                   var priorBadge = det.isPriorOwner ? ' <span class="badge badge-gray">[前經營團隊紀錄]</span>' : '';
+                  var newBadge = det.isUnread ? ' <span class="badge-new">新收錄</span>' : '';
+                  var recNote = (det.isUnread && ev.Recorded_At) ? (' ｜ 收錄：' + escHtml(ev.Recorded_At)) : '';
                   var capNote = '';
                   if (det.yearPositiveCapped && !shownCapYears[det.yearKey]) {
                     shownCapYears[det.yearKey] = true;
@@ -1284,9 +1457,9 @@
                   var url = safeUrl(ev.Source_URL);
                   var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
                   html += '<div class="event-item">';
-                  html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
+                  html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + newBadge + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
                   html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
-                  html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
+                  html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + recNote + '</div>';
                   html += '</div>';
                 }
                 html += '</div>';

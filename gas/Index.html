@@ -266,6 +266,68 @@
     .badge-good { background: #dcfce7; color: #15803d; }
     .badge-warn { background: #fef3c7; color: #b45309; }
     .badge-gray { background: #e2e8f0; color: #475569; }
+    .badge-new {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-left: 6px;
+      background: #ea580c;
+      color: #ffffff;
+      vertical-align: middle;
+    }
+    .chip-new-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #ea580c;
+      color: #ffffff;
+    }
+    .unread-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-left: 4px solid #ea580c;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: #9a3412;
+    }
+    .unread-banner.active-filter {
+      background: #ffedd5;
+      border-color: #fb923c;
+    }
+    .unread-trigger {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+    }
+    .unread-pill-hint {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #fdba74;
+      color: #c2410c;
+    }
     .score-pill {
       font-size: 15px;
       font-weight: 700;
@@ -522,6 +584,7 @@
 
     <div id="panel-radar" class="panel active">
       <div id="modeBanner"></div>
+      <div id="unreadBanner"></div>
       <div id="chipWallContainer" class="card-box"></div>
       <div id="selectedBrandDetail"></div>
       <details id="fullListDetails" style="margin-top:12px;">
@@ -533,6 +596,7 @@
           </select>
           <select id="groupFilter" onchange="renderRadar()">
             <option value="all">全部狀態</option>
+            <option value="unread">🔔 僅看有新收錄</option>
             <option value="blacklisted">🚫 黑名單</option>
             <option value="probation">🟡 留校察看（PROBATION）</option>
             <option value="low">⚠️ 低分警戒（&lt; 40）</option>
@@ -718,6 +782,10 @@
     var selectedUnlistedKey = '';
     var activeUnlistedGroup = null;
     var previewDecayMode = 'STANDARD';
+    var LAST_READ_STORAGE_KEY = 'bbr_gas_last_read_at_v1';
+    var UNREAD_DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+    var unreadFilterOnly = false;
+    var memoryLastReadIso = null;
 
     var ANNUAL_POSITIVE_CAP_UI = 25;
     var POSITIVE_CATEGORIES_UI = {
@@ -1154,6 +1222,130 @@
       return hits;
     }
 
+    function _pad2Ui(n) {
+      return n < 10 ? ('0' + n) : String(n);
+    }
+
+    function _parseRecordedAtMs(val) {
+      if (val === null || val === undefined || val === '') {
+        return null;
+      }
+      if (typeof val === 'number') {
+        return isFinite(val) ? val : null;
+      }
+      var s = String(val).trim();
+      if (!s) {
+        return null;
+      }
+      var m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+      if (m) {
+        var yr = parseInt(m[1], 10);
+        var mo = parseInt(m[2], 10);
+        var dy = parseInt(m[3], 10);
+        var hh = m[4] !== undefined ? parseInt(m[4], 10) : 0;
+        var mm = m[5] !== undefined ? parseInt(m[5], 10) : 0;
+        var ss = m[6] !== undefined ? parseInt(m[6], 10) : 0;
+        if (mo < 1 || mo > 12 || dy < 1 || dy > 31 || hh > 23 || mm > 59 || ss > 59) {
+          return null;
+        }
+        var iso = yr + '-' + _pad2Ui(mo) + '-' + _pad2Ui(dy) + 'T' + _pad2Ui(hh) + ':' + _pad2Ui(mm) + ':' + _pad2Ui(ss) + '+08:00';
+        var parsedLocal = Date.parse(iso);
+        return isNaN(parsedLocal) ? null : parsedLocal;
+      }
+      var parsed = Date.parse(s);
+      return isNaN(parsed) ? null : parsed;
+    }
+
+    function _readLastReadIso() {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          var stored = localStorage.getItem(LAST_READ_STORAGE_KEY);
+          if (stored) {
+            return stored;
+          }
+        }
+      } catch (e) {}
+      return memoryLastReadIso;
+    }
+
+    function _writeLastReadIso(isoStr) {
+      memoryLastReadIso = isoStr;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          localStorage.setItem(LAST_READ_STORAGE_KEY, isoStr);
+        }
+      } catch (e) {}
+    }
+
+    function _getUnreadCutoffInfo(nowMs) {
+      var stored = _readLastReadIso();
+      if (stored) {
+        var parsed = Date.parse(stored);
+        if (!isNaN(parsed)) {
+          return { cutoffMs: parsed, isFirstVisit: false };
+        }
+      }
+      return { cutoffMs: nowMs - UNREAD_DEFAULT_WINDOW_MS, isFirstVisit: true };
+    }
+
+    function _isEventUnread(ev, cutoffInfo, nowMs) {
+      if (!ev) {
+        return false;
+      }
+      var recMs = _parseRecordedAtMs(ev.Recorded_At);
+      if (recMs === null) {
+        return false;
+      }
+      if (cutoffInfo.isFirstVisit) {
+        return recMs >= cutoffInfo.cutoffMs && recMs <= (nowMs + 86400000);
+      }
+      return recMs > cutoffInfo.cutoffMs;
+    }
+
+    function toggleUnreadFilter() {
+      unreadFilterOnly = !unreadFilterOnly;
+      if (unreadFilterOnly) {
+        activeStatView = 'all';
+        activeColorFilter = 'all';
+      }
+      renderRadar();
+    }
+
+    function markAllEventsRead() {
+      _writeLastReadIso(new Date().toISOString());
+      unreadFilterOnly = false;
+      renderRadar();
+      showToast('✅ 已將目前所有新收錄事件標記為已讀。', 'ok');
+    }
+
+    function renderUnreadBanner(state) {
+      var el = document.getElementById('unreadBanner');
+      if (!el) {
+        return;
+      }
+      var totalUnread = state && state.totalUnreadEvents ? state.totalUnreadEvents : 0;
+      var brandCnt = state && state.unreadBrandCount ? state.unreadBrandCount : 0;
+      if (totalUnread <= 0) {
+        unreadFilterOnly = false;
+        el.innerHTML = '';
+        return;
+      }
+      var cls = 'unread-banner' + (unreadFilterOnly ? ' active-filter' : '');
+      var hintText = unreadFilterOnly ? '已篩選未讀品牌・點此恢復全部' : '點擊篩選未讀品牌';
+      var html = '<div class="' + cls + '">';
+      html += '<button type="button" class="unread-trigger" onclick="toggleUnreadFilter()">';
+      html += '<span>🔔 新收錄 <b>' + escHtml(totalUnread) + '</b> 筆事件（涉及 <b>' + escHtml(brandCnt) + '</b> 個品牌）</span>';
+      html += '<span class="unread-pill-hint">' + escHtml(hintText) + '</span>';
+      html += '</button>';
+      html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">';
+      if (unreadFilterOnly) {
+        html += '<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px;" onclick="toggleUnreadFilter()">顯示全部</button>';
+      }
+      html += '<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px;border-color:#fdba74;color:#9a3412;" onclick="markAllEventsRead()">✓ 標記全部已讀</button>';
+      html += '</div></div>';
+      el.innerHTML = html;
+    }
+
     function computeEffectiveState() {
       var brands = rawData ? rawData.brands : [];
       var events = rawData ? rawData.events : [];
@@ -1162,6 +1354,10 @@
       var posCap = limits.annualPositiveCap || ANNUAL_POSITIVE_CAP_UI;
       var currentYear = (rawData && rawData.currentYear) ? rawData.currentYear : (new Date().getFullYear());
       var mode = previewDecayMode === 'STRICT' ? 'STRICT' : 'STANDARD';
+      var nowMs = Date.now();
+      var unreadCutoff = _getUnreadCutoffInfo(nowMs);
+      var totalUnreadEvents = 0;
+      var unreadBrandCount = 0;
 
       var eventsByBrand = {};
       for (var e = 0; e < events.length; e++) {
@@ -1210,6 +1406,7 @@
         var privacyNegRecent5 = 0;
         var hasRecent5MajorNeg = false;
         var hasAnyMajorNeg = false;
+        var brandUnreadCount = 0;
         var evDetails = [];
 
         for (var k = 0; k < bEvs.length; k++) {
@@ -1255,6 +1452,12 @@
             }
           }
 
+          var isUnread = _isEventUnread(bEvs[k], unreadCutoff, nowMs);
+          if (isUnread) {
+            brandUnreadCount += 1;
+            totalUnreadEvents += 1;
+          }
+
           evDetails.push({
             ev: bEvs[k],
             cat: cat,
@@ -1265,6 +1468,7 @@
             isRecidivist: decayInfo.isRecidivist,
             isPriorOwner: priorOwner,
             isPositive: isPos,
+            isUnread: isUnread,
             yearPositiveCapped: false,
             yearPositiveRawTotal: null,
             eff: eff
@@ -1370,6 +1574,10 @@
           }
         }
 
+        if (brandUnreadCount > 0) {
+          unreadBrandCount += 1;
+        }
+
         enriched.push({
           raw: b,
           events: bEvs,
@@ -1381,6 +1589,7 @@
           parentGroup: g,
           cappedPositiveYears: cappedPositiveYears,
           annualPositiveCap: posCap,
+          unreadCount: brandUnreadCount,
           taintLevel: 'none',
           taintSources: [],
           partnerAlerts: []
@@ -1399,7 +1608,9 @@
       return {
         items: enriched,
         blacklistedGroups: blacklistedGroups,
-        groupMinScore: groupMinScore
+        groupMinScore: groupMinScore,
+        totalUnreadEvents: totalUnreadEvents,
+        unreadBrandCount: unreadBrandCount
       };
     }
 
@@ -1468,6 +1679,7 @@
     function onStatClick(viewKey) {
       activeStatView = viewKey;
       activeColorFilter = 'all';
+      unreadFilterOnly = false;
       if (viewKey === 'unlisted') {
         selectedUnlistedKey = '';
         switchTab('unlisted');
@@ -1569,8 +1781,12 @@
         var negSum = 0;
         var posByYear = {};
         var hasCapped = false;
+        var groupUnreadCount = 0;
         for (var j = 0; j < arr.length; j++) {
           var it = arr[j];
+          if (it.isUnread) {
+            groupUnreadCount += 1;
+          }
           if (it.isPositive && it.eff > 0) {
             var yk = it.yearKey || 'UNKNOWN';
             posByYear[yk] = Math.round(((posByYear[yk] || 0) + it.eff) * 10) / 10;
@@ -1596,7 +1812,8 @@
           title: def.title,
           items: arr,
           totalEff: totalEff,
-          hasCapped: hasCapped
+          hasCapped: hasCapped,
+          unreadCount: groupUnreadCount
         });
       }
       return result;
@@ -1654,6 +1871,9 @@
         badges += '<span class="badge badge-warn">⚠️ 同集團含黑名單（強關聯連坐排除超亮）</span>';
       } else if (!isBlRow && isWeakTainted && rawData.pendingCount === 0) {
         badges += '<span class="badge badge-warn">⚠️ 同集團另有負面紀錄（弱關聯：' + escHtml((item.taintSources || []).join('、')) + '），請自行斟酌</span>';
+      }
+      if (item.unreadCount && item.unreadCount > 0) {
+        badges += '<span class="badge-new">新收錄 ' + escHtml(item.unreadCount) + '</span>';
       }
 
       var gMin = state.groupMinScore[item.parentGroup];
@@ -1734,7 +1954,7 @@
 
             html += '<div class="ev-group">';
             html += '<button type="button" class="ev-group-head" onclick="toggleEventGroup(\'' + escHtml(bid) + '\', \'' + escHtml(grp.key) + '\')">';
-            html += '<span>' + (gOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + '</span>';
+            html += '<span>' + (gOpen ? '▼ ' : '▶ ') + escHtml(grp.title) + (grp.unreadCount > 0 ? ('<span class="badge-new">新收錄 ' + escHtml(grp.unreadCount) + '</span>') : '') + '</span>';
             html += '<span class="weight-group-meta">';
             html += '<span>' + escHtml(grp.items.length) + ' 則</span>';
             html += '<span class="ev-score-pill ' + scoreCls + '">' + escHtml(scoreText) + '</span>';
@@ -1750,6 +1970,8 @@
                 var signEff = det.eff >= 0 ? ('+' + det.eff) : String(det.eff);
                 var recidNote = det.isRecidivist ? '（累犯1.0）' : '';
                 var priorBadge = det.isPriorOwner ? ' <span class="badge badge-gray">[前經營團隊紀錄]</span>' : '';
+                var newBadge = det.isUnread ? ' <span class="badge-new">新收錄</span>' : '';
+                var recNote = (det.isUnread && ev.Recorded_At) ? (' ｜ 收錄：' + escHtml(ev.Recorded_At)) : '';
                 var capNote = '';
                 if (det.yearPositiveCapped && !shownCapYears[det.yearKey]) {
                   shownCapYears[det.yearKey] = true;
@@ -1758,9 +1980,9 @@
                 var url = safeUrl(ev.Source_URL);
                 var linkHtml = url ? ('<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escHtml(ev.Source_Name || '新聞來源') + ' ↗</a>') : escHtml(ev.Source_Name || '來源');
                 html += '<div class="event-item">';
-                html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
+                html += '<div><b>[' + escHtml(ev.Event_Year) + '] ' + escHtml(det.cat) + '</b>' + newBadge + priorBadge + '（原始 ' + escHtml(signRaw) + ' × ' + escHtml(det.mult) + ' × ' + escHtml(det.decay) + escHtml(recidNote) + ' = <b>' + escHtml(signEff) + '</b>）' + capNote + '</div>';
                 html += '<div>事件：' + escHtml(ev.What_Happened) + '</div>';
-                html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + '</div>';
+                html += '<div style="color:var(--muted);">處理態度：' + escHtml(ev.Response_Attitude) + ' ｜ ' + linkHtml + recNote + '</div>';
                 html += '</div>';
               }
               html += '</div>';
@@ -1775,6 +1997,7 @@
     }
 
     function setColorFilter(colorKey) {
+      unreadFilterOnly = false;
       if (colorKey === 'all') {
         activeStatView = 'all';
         activeColorFilter = 'all';
@@ -1811,13 +2034,16 @@
         var isPending = it.raw.Status === 'PENDING_BACKFILL';
         var isStrongTainted = it.taintLevel === 'strong';
 
+        if (unreadFilterOnly && !(it.unreadCount > 0)) {
+          continue;
+        }
         if (viewMode === 'blacklisted' && !isBl) {
           continue;
         }
         if (viewMode === 'bright' && (isBl || it.redFlag === 'PROBATION' || isPending || isStrongTainted || it.score <= 60)) {
           continue;
         }
-        if (viewMode === 'all' && activeColorFilter !== 'all' && _getChipColorClass(it) !== activeColorFilter) {
+        if (!unreadFilterOnly && viewMode === 'all' && activeColorFilter !== 'all' && _getChipColorClass(it) !== activeColorFilter) {
           continue;
         }
         list.push(it);
@@ -1839,7 +2065,9 @@
         'chip-black': '🚫 黑名單品牌總覽'
       };
       var titleText = '🏷️ 全部監督品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
-      if (viewMode === 'blacklisted') {
+      if (unreadFilterOnly) {
+        titleText = '🔔 新收錄未讀品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
+      } else if (viewMode === 'blacklisted') {
         titleText = '🚫 黑名單品牌總覽（由分數高至低，共 ' + list.length + ' 家）';
       } else if (viewMode === 'bright') {
         titleText = '✨ 超亮候選品牌總覽（含集團連坐過濾、由分數高至低，共 ' + list.length + ' 家）';
@@ -1861,7 +2089,7 @@
       html += '<div class="chip-legend">';
       for (var li = 0; li < legendItems.length; li++) {
         var lg = legendItems[li];
-        var isActiveLg = (viewMode === 'all' && activeColorFilter === lg.key);
+        var isActiveLg = (!unreadFilterOnly && viewMode === 'all' && activeColorFilter === lg.key);
         html += '<button type="button" class="legend-btn ' + lg.cls + (isActiveLg ? ' active-legend' : '') + '" onclick="setColorFilter(\'' + lg.key + '\')">';
         html += '<span>' + escHtml(lg.label) + '</span><span class="legend-cnt">(' + escHtml(lg.cnt) + ')</span>';
         html += '</button>';
@@ -1878,8 +2106,10 @@
           var colorCls = _getChipColorClass(item);
           var selCls = selectedChipBrandId === bid ? ' selected' : '';
           var prefix = item.redFlag === 'BLACKLISTED' ? '🚫 ' : (item.redFlag === 'PROBATION' ? '🟡 ' : (item.raw.Status === 'PENDING_BACKFILL' ? '🛠️ ' : ''));
+          var chipNewHtml = (item.unreadCount && item.unreadCount > 0) ? ('<span class="chip-new-badge">新收錄 ' + escHtml(item.unreadCount) + '</span>') : '';
           html += '<button type="button" class="brand-chip ' + colorCls + selCls + '" onclick="selectChipBrand(\'' + escHtml(bid) + '\')">';
           html += '<span>' + prefix + escHtml(item.raw.Brand_Name) + '</span>';
+          html += chipNewHtml;
           html += '<span class="chip-score">' + escHtml(item.score) + '</span>';
           html += '</button>';
         }
@@ -1915,6 +2145,7 @@
       }
       var state = computeEffectiveState();
       renderStats(state);
+      renderUnreadBanner(state);
       renderChipWall(state);
 
       var bannerEl = document.getElementById('modeBanner');
@@ -1938,6 +2169,9 @@
         var isGroupStrongTainted = it.taintLevel === 'strong';
 
         if (catFilter && String(b.Category || '') !== catFilter) {
+          continue;
+        }
+        if (groupFilter === 'unread' && !(it.unreadCount > 0)) {
           continue;
         }
         if (groupFilter === 'blacklisted' && !isBl) {

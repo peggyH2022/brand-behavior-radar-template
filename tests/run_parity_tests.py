@@ -237,6 +237,20 @@ def main() -> int:
         return 1
     print("[PASS] GAS static guardrails (no .map(, no backticks, minimal OAuth scope)")
 
+    # Step 4b: Unread NEW notification checks
+    unread_checks = js_report.get("unreadChecks", {})
+    unread_failures: List[str] = []
+    for target_name, res in unread_checks.items():
+        if not res.get("passed"):
+            unread_failures.extend(res.get("failures", [f"{target_name}: unread check failed"]))
+    if unread_failures:
+        print("[FAIL] Unread NEW notification checks failed:")
+        for e in unread_failures:
+            print("  -", e)
+        return 1
+    if unread_checks:
+        print(f"[PASS] Unread NEW notification checks ({', '.join(unread_checks.keys())})")
+
     # Step 5: Cross-engine parity comparisons
     all_diffs: List[str] = []
     core_fields = ["final_score", "fs_total", "red_flag"]

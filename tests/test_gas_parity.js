@@ -339,6 +339,177 @@ function runHtmlUiCases(htmlPath, fixture) {
   return results;
 }
 
+function runUnreadFeatureChecks(htmlPath) {
+  const failures = [];
+  const scriptCode = extractInlineScript(htmlPath);
+  const storage = {};
+  const pinnedNowMs = Date.UTC(2026, 5, 10, 4, 0, 0); // 2026-06-10 12:00 Taipei
+  const RealDate = Date;
+
+  function FixedDate(...args) {
+    if (args.length === 0) {
+      return new RealDate(pinnedNowMs);
+    }
+    return new RealDate(...args);
+  }
+  FixedDate.now = () => pinnedNowMs;
+  FixedDate.UTC = RealDate.UTC;
+  FixedDate.parse = RealDate.parse;
+  FixedDate.prototype = RealDate.prototype;
+
+  const elements = {};
+  const makeEl = (id) => {
+    if (!elements[id]) {
+      elements[id] = {
+        id,
+        style: {},
+        classList: { add() {}, remove() {}, toggle() {} },
+        innerHTML: '',
+        textContent: '',
+        value: '',
+        checked: false,
+        disabled: false,
+        addEventListener() {},
+        setAttribute() {},
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+      };
+    }
+    return elements[id];
+  };
+
+  const sandbox = {
+    console,
+    Math,
+    Date: FixedDate,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    JSON,
+    parseFloat,
+    parseInt,
+    isNaN,
+    isFinite,
+    setTimeout,
+    clearTimeout,
+    fetch() {
+      return Promise.resolve({ ok: false, json: () => Promise.resolve([]) });
+    },
+    window: {
+      onload: null,
+      confirm() { return true; },
+      localStorage: {
+        getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+        setItem(k, v) { storage[k] = String(v); },
+        removeItem(k) { delete storage[k]; },
+      },
+    },
+    localStorage: {
+      getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+      setItem(k, v) { storage[k] = String(v); },
+      removeItem(k) { delete storage[k]; },
+    },
+    document: {
+      getElementById(id) { return makeEl(id); },
+      querySelector() { return makeEl('_q'); },
+      querySelectorAll() { return []; },
+      createElement() { return makeEl('_c'); },
+      addEventListener() {},
+    },
+    google: {
+      script: {
+        run: {
+          withSuccessHandler() { return this; },
+          withFailureHandler() { return this; },
+        },
+      },
+    },
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(scriptCode, sandbox, { filename: path.basename(htmlPath) });
+
+  const isGasUi = typeof sandbox.computeEffectiveState === 'function';
+  const isPublicUi = typeof sandbox.computeState === 'function';
+  if (!isGasUi && !isPublicUi) {
+    return { passed: false, failures: ['Missing computeEffectiveState / computeState in ' + htmlPath] };
+  }
+
+  const testBrands = [
+    { Brand_ID: 'U1', Brand_Name: 'UnreadBrand1', Category: '食品', Parent_Group: 'UG1', Status: 'MONITORING', Red_Flag_Status: 'NORMAL' },
+    { Brand_ID: 'U2', Brand_Name: 'UnreadBrand2', Category: '日用', Parent_Group: 'UG2', Status: 'MONITORING', Red_Flag_Status: 'NORMAL' },
+  ];
+  // Reference "now" = 2026-06-10 12:00 Taipei
+  const testEvents = [
+    { Event_ID: 'UE1', Brand_ID: 'U1', Event_Year: '2014', Category: '對客戶好', Is_Food_Safety: 'FALSE', What_Happened: '陳年事件但昨天才回補收錄', Response_Attitude: '正面', Score_Delta: 5, Recorded_At: '2026-06-09 08:30' },
+    { Event_ID: 'UE2', Brand_ID: 'U1', Event_Year: '2026', Category: '對客戶好', Is_Food_Safety: 'FALSE', What_Happened: '5天前收錄', Response_Attitude: '正面', Score_Delta: 5, Recorded_At: '2026-06-05 09:00' },
+    { Event_ID: 'UE3', Brand_ID: 'U2', Event_Year: '2026', Category: '對客戶好', Is_Food_Safety: 'FALSE', What_Happened: '15天前舊收錄', Response_Attitude: '正面', Score_Delta: 5, Recorded_At: '2026-05-25 09:00' },
+    { Event_ID: 'UE4', Brand_ID: 'U2', Event_Year: '2026', Category: '對客戶好', Is_Food_Safety: 'FALSE', What_Happened: '空白收錄時間', Response_Attitude: '正面', Score_Delta: 5, Recorded_At: '' },
+    { Event_ID: 'UE5', Brand_ID: 'U2', Event_Year: '2026', Category: '對客戶好', Is_Food_Safety: 'FALSE', What_Happened: '異常收錄時間', Response_Attitude: '正面', Score_Delta: 5, Recorded_At: 'not-a-valid-date' },
+  ];
+
+  const evalState = () => {
+    if (isGasUi) {
+      sandbox.rawData = {
+        brands: JSON.parse(JSON.stringify(testBrands)),
+        events: JSON.parse(JSON.stringify(testEvents)),
+        unlisted: [],
+        currentYear: 2026,
+        pendingCount: 0,
+        limits: { intentional: 2, supplier: 5, privacyNegligence: 5, annualPositiveCap: 25, baseScore: 60 },
+      };
+      sandbox.previewWeights = { '對客戶好': 1.0 };
+      sandbox.previewDecayMode = 'STANDARD';
+      return sandbox.computeEffectiveState();
+    }
+    sandbox.baseBrands = JSON.parse(JSON.stringify(testBrands));
+    sandbox.baseEvents = JSON.parse(JSON.stringify(testEvents));
+    sandbox.customBrands = [];
+    sandbox.userWeights = { '對客戶好': 1.0 };
+    sandbox.userLimits = { intentional: 2, supplier: 5, privacyNegligence: 5 };
+    sandbox.userDecayMode = 'STANDARD';
+    return sandbox.computeState();
+  };
+
+  // Case 1: First visit (no localStorage) -> recent 7d only (UE1 + UE2 = 2 events, 1 brand U1; UE3/UE4/UE5 not unread)
+  const stFirst = evalState();
+  if (stFirst.totalUnreadEvents !== 2 || stFirst.unreadBrandCount !== 1) {
+    failures.push(path.basename(htmlPath) + ': first-visit expected 2 unread events / 1 brand, got ' + stFirst.totalUnreadEvents + ' / ' + stFirst.unreadBrandCount);
+  }
+  const u1First = stFirst.items.find((x) => x.raw.Brand_ID === 'U1');
+  const u2First = stFirst.items.find((x) => x.raw.Brand_ID === 'U2');
+  if (!u1First || u1First.unreadCount !== 2 || !u2First || u2First.unreadCount !== 0) {
+    failures.push(path.basename(htmlPath) + ': first-visit per-brand unread mismatch (U1=' + (u1First && u1First.unreadCount) + ', U2=' + (u2First && u2First.unreadCount) + ')');
+  }
+
+  // Case 2: Returning visit (last_read_at = 2026-06-07T00:00:00Z -> only UE1 is unread)
+  const storageKey = sandbox.LAST_READ_STORAGE_KEY || 'bbr_gas_last_read_at_v1';
+  storage[storageKey] = '2026-06-07T00:00:00.000Z';
+  const stReturn = evalState();
+  if (stReturn.totalUnreadEvents !== 1 || stReturn.unreadBrandCount !== 1) {
+    failures.push(path.basename(htmlPath) + ': returning-visit expected 1 unread event / 1 brand, got ' + stReturn.totalUnreadEvents + ' / ' + stReturn.unreadBrandCount);
+  }
+
+  // Case 3: Clicking markAllEventsRead() clears unread count and stores ISO timestamp
+  if (typeof sandbox.markAllEventsRead !== 'function') {
+    failures.push(path.basename(htmlPath) + ': markAllEventsRead() function missing');
+  } else {
+    sandbox.markAllEventsRead();
+    const stAfter = evalState();
+    if (stAfter.totalUnreadEvents !== 0 || stAfter.unreadBrandCount !== 0) {
+      failures.push(path.basename(htmlPath) + ': after markAllEventsRead expected 0 unread, got ' + stAfter.totalUnreadEvents);
+    }
+    if (!storage[storageKey] || isNaN(Date.parse(storage[storageKey]))) {
+      failures.push(path.basename(htmlPath) + ': markAllEventsRead did not persist valid ISO last_read_at');
+    }
+  }
+
+  return { passed: failures.length === 0, failures };
+}
+
 function runGasStaticChecks() {
   const failures = [];
   const gasFiles = [
@@ -377,17 +548,22 @@ function runGasStaticChecks() {
 function main() {
   const opts = parseArgs(process.argv);
   const fixture = JSON.parse(fs.readFileSync(opts.fixture, 'utf8'));
+  const gasHtmlPath = path.join(ROOT, 'gas', 'Index.html');
 
   const output = {
     staticChecks: runGasStaticChecks(),
+    unreadChecks: {
+      gas_index_html: runUnreadFeatureChecks(gasHtmlPath),
+    },
     engines: {
       gas_code_gs: runCodeGsCases(fixture),
-      gas_index_html: runHtmlUiCases(path.join(ROOT, 'gas', 'Index.html'), fixture),
+      gas_index_html: runHtmlUiCases(gasHtmlPath, fixture),
     },
   };
 
   if (opts.publicHtml) {
     output.engines.public_docs_html = runHtmlUiCases(opts.publicHtml, fixture);
+    output.unreadChecks.public_docs_html = runUnreadFeatureChecks(opts.publicHtml);
   }
 
   process.stdout.write(JSON.stringify(output, null, 2));
