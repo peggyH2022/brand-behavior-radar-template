@@ -439,7 +439,8 @@ def run_apply(
             stats["deleted"] += 1
         print(f"[Reclassify][APPLY] 已依人工授權（DELETE_APPROVED）由下而上刪除 {stats['deleted']} 列。")
 
-    # 4. 重算全部品牌總分與紅線，並更新 JSON 備份
+    # 4. 清除快取後重算全部品牌總分與紅線，並更新 JSON 備份
+    sheets.invalidate_cache()
     sheets.recalculate_all_brands()
     sheets.export_backups()
 

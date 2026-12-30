@@ -4,7 +4,7 @@ import os
 import re
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import gspread
 from google.oauth2.service_account import Credentials
 from scoring_engine import (
@@ -71,7 +71,16 @@ class SheetsClient:
         )
         gc = gspread.authorize(creds)
         self.book = gc.open_by_key(sheet_id)
+        self._weights_cache: Optional[Dict[str, float]] = None
+        self._brands_cache: Optional[List[Dict[str, Any]]] = None
+        self._events_cache: Optional[List[Dict[str, Any]]] = None
         self._ensure_sheets()
+
+    def invalidate_cache(self) -> None:
+        """清空單次執行記憶體快取（例如外部直接操作 worksheet 後呼叫）。"""
+        self._weights_cache = None
+        self._brands_cache = None
+        self._events_cache = None
 
     def _get_or_create_ws(self, title: str, headers: List[str]):
         try:
@@ -92,7 +101,7 @@ class SheetsClient:
 
         self.sync_missing_weights()
 
-        if len(self.brands_ws.get_all_records()) == 0:
+        if not self.brands_ws.row_values(2):
             init_path = Path("data/initial_brands.json")
             if init_path.exists():
                 items = json.loads(init_path.read_text(encoding="utf-8"))
@@ -106,21 +115,12 @@ class SheetsClient:
                         "NORMAL", "", now_str
                     ])
                 self.brands_ws.append_rows(rows)
+                self._brands_cache = None
                 print(f"[SheetsClient] 已自動匯入 {len(rows)} 筆初始品牌至 Brands 分頁。")
 
-    def sync_missing_weights(self) -> int:
-        """安全補齊 Weights 分頁中缺少的預設類別（不覆蓋、不刪除任何既有倍率與舊類別）。"""
-        existing_rows = self.weights_ws.get_all_records()
-        existing_cats = {str(r.get("Category", "")).strip() for r in existing_rows if str(r.get("Category", "")).strip()}
-        missing_rows = [row for row in DEFAULT_WEIGHTS if row[0] not in existing_cats]
-        if missing_rows:
-            self.weights_ws.append_rows(missing_rows)
-            print(f"[SheetsClient] 已安全補齊 {len(missing_rows)} 筆缺漏 Weights 類別（未更動既有倍率）。")
-        return len(missing_rows)
-
-    def get_weights(self) -> Dict[str, float]:
+    def _build_weights_dict(self, rows: List[Dict[str, Any]]) -> Dict[str, float]:
         weights: Dict[str, float] = {}
-        for row in self.weights_ws.get_all_records():
+        for row in rows:
             cat = str(row.get("Category", "")).strip()
             if not cat:
                 continue
@@ -139,22 +139,53 @@ class SheetsClient:
             weights["隱私詐欺"] = 1.0
         return weights
 
-    def get_brands(self) -> List[Dict[str, Any]]:
-        rows = self.brands_ws.get_all_records()
-        for idx, r in enumerate(rows, start=2):
-            r["_row_idx"] = idx
-            if not str(r.get("Status", "")).strip():
-                r["Status"] = "PENDING_BACKFILL"
-            if str(r.get("Current_Score", "")).strip() == "":
-                r["Current_Score"] = 60
-            if str(r.get("Food_Safety_Count", "")).strip() == "":
-                r["Food_Safety_Count"] = 0
-            if "Key_Partners" not in r:
-                r["Key_Partners"] = ""
-        return rows
+    def sync_missing_weights(self) -> int:
+        """安全補齊 Weights 分頁中缺少的預設類別（不覆蓋、不刪除任何既有倍率與舊類別）。"""
+        existing_rows = self.weights_ws.get_all_records()
+        existing_cats = {str(r.get("Category", "")).strip() for r in existing_rows if str(r.get("Category", "")).strip()}
+        missing_rows = [row for row in DEFAULT_WEIGHTS if row[0] not in existing_cats]
+        all_rows = list(existing_rows)
+        if missing_rows:
+            self.weights_ws.append_rows(missing_rows)
+            for row in missing_rows:
+                all_rows.append({"Category": row[0], "Multiplier": row[1], "Note": row[2]})
+            print(f"[SheetsClient] 已安全補齊 {len(missing_rows)} 筆缺漏 Weights 類別（未更動既有倍率）。")
+        self._weights_cache = self._build_weights_dict(all_rows)
+        return len(missing_rows)
 
-    def get_events(self) -> List[Dict[str, Any]]:
-        return self.events_ws.get_all_records()
+    def get_weights(self, force_refresh: bool = False) -> Dict[str, float]:
+        if force_refresh or self._weights_cache is None:
+            self._weights_cache = self._build_weights_dict(self.weights_ws.get_all_records())
+        return dict(self._weights_cache)
+
+    def get_brands(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        if force_refresh or self._brands_cache is None:
+            rows = self.brands_ws.get_all_records()
+            for idx, r in enumerate(rows, start=2):
+                r["_row_idx"] = idx
+                if not str(r.get("Status", "")).strip():
+                    r["Status"] = "PENDING_BACKFILL"
+                if str(r.get("Current_Score", "")).strip() == "":
+                    r["Current_Score"] = 60
+                if str(r.get("Food_Safety_Count", "")).strip() == "":
+                    r["Food_Safety_Count"] = 0
+                if "Key_Partners" not in r:
+                    r["Key_Partners"] = ""
+            self._brands_cache = rows
+        return [dict(r) for r in self._brands_cache]
+
+    def get_events(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        if force_refresh or self._events_cache is None:
+            self._events_cache = self.events_ws.get_all_records()
+        return [dict(e) for e in self._events_cache]
+
+    def _sync_brand_cache_row(self, row_idx: int, updates: Dict[str, Any]) -> None:
+        if self._brands_cache is None:
+            return
+        for cached in self._brands_cache:
+            if cached.get("_row_idx") == row_idx:
+                cached.update(updates)
+                return
 
     def get_unlisted_alerts(self) -> List[Dict[str, Any]]:
         return self.unlisted_ws.get_all_records()
@@ -200,6 +231,7 @@ class SheetsClient:
             ]],
         )
         brand_row.update(merged)
+        self._sync_brand_cache_row(row_idx, merged)
         print(
             f"[SheetsClient] 已自動補齊品牌資料: {merged['Brand_Name']} "
             f"(分類={merged['Category']}, 集團={merged['Parent_Group']}, 語系={merged['Lang']})"
@@ -211,16 +243,21 @@ class SheetsClient:
             return
         now_str = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d %H:%M")
         rows = []
+        cached_dicts = []
         for ev in new_events:
-            rows.append([
+            row_vals = [
                 ev["event_id"], brand_row["Brand_ID"], brand_row["Brand_Name"],
                 str(ev.get("event_year", "")), str(ev.get("event_date", "")),
                 ev.get("category", ""), "TRUE" if ev.get("is_food_safety") else "FALSE",
                 ev.get("what_happened", ""), ev.get("response_attitude", ""),
                 int(ev.get("score_delta", 0)), ev.get("source_name", ""),
                 ev.get("source_url", ""), now_str
-            ])
+            ]
+            rows.append(row_vals)
+            cached_dicts.append(dict(zip(EVENTS_HEADERS, row_vals)))
         self.events_ws.append_rows(rows)
+        if self._events_cache is not None:
+            self._events_cache.extend(cached_dicts)
 
     def _normalize_food_safety_type(self, category: str, is_food_safety: Any) -> str:
         return normalize_food_safety_type(category, is_food_safety)
@@ -250,18 +287,20 @@ class SheetsClient:
             f"H{row_idx}:M{row_idx}",
             [[status, final_score, fs_total, red_flag, red_reason, now_str]]
         )
-        brand_row.update({
+        updated_fields = {
             "Status": status, "Current_Score": final_score, "Food_Safety_Count": fs_total,
             "Red_Flag_Status": red_flag, "Red_Flag_Reason": red_reason, "Last_Updated": now_str
-        })
+        }
+        brand_row.update(updated_fields)
+        self._sync_brand_cache_row(row_idx, updated_fields)
         return brand_row
 
-    def recalculate_all_brands(self, decay_mode: str = "") -> List[Dict[str, Any]]:
+    def recalculate_all_brands(self, decay_mode: str = "", force_refresh: bool = False) -> List[Dict[str, Any]]:
         """依據 Weights 分頁倍率、時間衰減（原諒機制）與歷史 Events，重算全部品牌總分與紅線。"""
         mode = get_time_decay_mode(decay_mode)
-        weights = self.get_weights()
-        brands = self.get_brands()
-        events = self.get_events()
+        weights = self.get_weights(force_refresh=force_refresh)
+        brands = self.get_brands(force_refresh=force_refresh)
+        events = self.get_events(force_refresh=force_refresh)
 
         events_by_brand: Dict[str, List[Dict]] = {}
         for ev in events:
@@ -297,6 +336,7 @@ class SheetsClient:
             end_row = 1 + len(updates)
             self.brands_ws.update(f"H2:M{end_row}", updates)
             print(f"[SheetsClient] 已依最新 Weights 與時間衰減模式 ({mode}) 完成 {len(updates)} 個品牌分數與紅線重算。")
+        self._brands_cache = [dict(b) for b in brands]
         return brands
 
     def append_unlisted_alerts(self, alerts: List[Dict]) -> None:
@@ -313,13 +353,18 @@ class SheetsClient:
         ]
         self.unlisted_ws.append_rows(rows)
 
-    def export_backups(self) -> None:
+    def export_backups(
+        self,
+        brands: Optional[List[Dict[str, Any]]] = None,
+        events: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
         Path("data").mkdir(exist_ok=True)
-        brands = self.brands_ws.get_all_records()
-        events = self.events_ws.get_all_records()
+        raw_brands = brands if brands is not None else self.get_brands()
+        clean_brands = [{k: v for k, v in b.items() if k != "_row_idx"} for b in raw_brands]
+        raw_events = events if events is not None else self.get_events()
         Path("data/brands_backup.json").write_text(
-            json.dumps(brands, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(clean_brands, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         Path("data/events_backup.json").write_text(
-            json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(raw_events, ensure_ascii=False, indent=2), encoding="utf-8"
         )
